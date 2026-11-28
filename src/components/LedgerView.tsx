@@ -31,6 +31,7 @@ interface LedgerViewProps {
   newTransactionIds?: Set<string>;
   onEdit: (tx: Transaction) => void;
   onDelete: (id: string) => Promise<void>;
+  onViewReceipt?: (tx: Transaction) => void;
   onExportPdf: (exportedTransactions: Transaction[], filterLabel: string) => Promise<void>;
   onOpenVerifyPdf: () => void;
 }
@@ -43,6 +44,7 @@ export function LedgerView({
   newTransactionIds,
   onEdit,
   onDelete,
+  onViewReceipt,
   onExportPdf,
   onOpenVerifyPdf,
 }: LedgerViewProps) {
@@ -383,6 +385,7 @@ export function LedgerView({
         newTransactionIds={newTransactionIds}
         onEdit={onEdit}
         onDelete={onDelete}
+        onViewReceipt={onViewReceipt}
         emptyState={
           hasActiveFilters ? (
             <div className="my-2 rounded-xl bg-[#F6F5F2] py-8 px-4 text-center space-y-2.5">

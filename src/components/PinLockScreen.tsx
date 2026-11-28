@@ -9,6 +9,37 @@ import {
 import { KeeperLogo } from "./KeeperLogo";
 
 const PIN_HASH_KEY = "keeper_app_pin_hash_v1";
+const PIN_LOCK_DELAY_KEY = "keeper_app_pin_lock_delay_v1";
+
+export type PinLockDelaySeconds = 0 | 60 | 300;
+
+export function getPinLockDelaySeconds(): PinLockDelaySeconds {
+  try {
+    const raw = Number(localStorage.getItem(PIN_LOCK_DELAY_KEY));
+    if (raw === 60 || raw === 300) return raw;
+    return 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function setPinLockDelaySeconds(seconds: PinLockDelaySeconds): void {
+  try {
+    localStorage.setItem(PIN_LOCK_DELAY_KEY, String(seconds));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function shouldLockAfterBackground(
+  backgroundedAtMs: number | null,
+  nowMs: number,
+  delaySeconds: PinLockDelaySeconds,
+): boolean {
+  if (delaySeconds <= 0) return true;
+  if (backgroundedAtMs === null) return false;
+  return nowMs - backgroundedAtMs >= delaySeconds * 1000;
+}
 
 export async function hashPin(pin: string): Promise<string> {
   const bytes = new TextEncoder().encode(`keeper-pin:${pin}`);

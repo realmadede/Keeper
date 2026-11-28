@@ -27,7 +27,14 @@ import { KpiCards } from "./components/KpiCards";
 import { LedgerView } from "./components/LedgerView";
 import { SoftButton } from "./components/LightControls";
 import { LoadingSkeleton } from "./components/LoadingSkeleton";
-import { getStoredPinHash, PinLockScreen } from "./components/PinLockScreen";
+import { MonthlyRecapCard } from "./components/MonthlyRecapCard";
+import {
+  getPinLockDelaySeconds,
+  getStoredPinHash,
+  PinLockScreen,
+  shouldLockAfterBackground,
+} from "./components/PinLockScreen";
+import { ReceiptViewerModal } from "./components/ReceiptViewerModal";
 import { StatementVerifyModal } from "./components/StatementVerifyModal";
 import { TransactionList } from "./components/TransactionList";
 import { WelcomeScreen } from "./components/WelcomeScreen";
@@ -41,6 +48,7 @@ const CategoryBreakdown = lazy(() =>
 );
 import { useKeeperStore, type TransactionInput } from "./hooks/useKeeperStore";
 import {
+  computeMonthlyRecap,
   computePeriodSummary,
   getBillDueStatus,
   getPeriodWindow,
@@ -158,6 +166,26 @@ export function App() {
   );
   const [pinHash, setPinHash] = useState<string | null>(() => getStoredPinHash());
   const [isLocked, setIsLocked] = useState<boolean>(() => Boolean(getStoredPinHash()));
+  const [viewingReceiptTx, setViewingReceiptTx] = useState<Transaction | null>(null);
+  const backgroundedAtRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (!getStoredPinHash()) return;
+      if (document.visibilityState === "hidden") {
+        backgroundedAtRef.current = Date.now();
+        if (getPinLockDelaySeconds() === 0) setIsLocked(true);
+      } else if (document.visibilityState === "visible") {
+        const delay = getPinLockDelaySeconds();
+        if (shouldLockAfterBackground(backgroundedAtRef.current, Date.now(), delay)) {
+          setIsLocked(true);
+        }
+        backgroundedAtRef.current = null;
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, []);
 
   const paneRefs = useRef<(HTMLDivElement | null)[]>([]);
   const touchStart = useRef<{ x: number; y: number; blocked: boolean } | null>(null);
@@ -1053,8 +1081,14 @@ export function App() {
                 newTransactionIds={newTransactionIds}
                 onEdit={handleOpenEdit}
                 onDelete={handleDeleteTransaction}
+                onViewReceipt={setViewingReceiptTx}
                 maxItems={5}
                 onViewAll={() => handleSelectTab("ledger")}
+              />
+
+              <MonthlyRecapCard
+                recap={computeMonthlyRecap(store.transactions)}
+                onDownloadMonthlyPdf={handleExportLedgerPdf}
               />
             </div>
 
@@ -1075,6 +1109,7 @@ export function App() {
                   newTransactionIds={newTransactionIds}
                   onEdit={handleOpenEdit}
                   onDelete={handleDeleteTransaction}
+                  onViewReceipt={setViewingReceiptTx}
                   onExportPdf={handleExportLedgerPdf}
                   onOpenVerifyPdf={() => {
                     setVerifyInitialCode(null);
@@ -1195,6 +1230,7 @@ export function App() {
                   transactions={store.transactions}
                   bills={store.bills}
                   needs={store.needs}
+                  activityLogs={store.activityLogs}
                   isDemoMode={store.isDemoMode}
                   realtimeConnected={store.realtimeConnected}
                   onRenameHousehold={store.renameHousehold}
@@ -1257,6 +1293,16 @@ export function App() {
                     showToast(`Encrypted backup saved (${filename})`);
                     return { filename, savedToDownloads: delivery.savedToDownloads };
                   }}
+                  onRestoreBackup={async (payload) => {
+                    const res = await store.restoreFromKeeperBackup(payload);
+                    const total = res.restoredTransactions + res.restoredNeeds + res.restoredBills;
+                    showToast(
+                      total > 0
+                        ? `Restored ${total} missing ${total === 1 ? "record" : "records"}`
+                        : "Backup already matches household",
+                    );
+                    return res;
+                  }}
                   onSubmitFeedback={store.submitAppFeedback}
                   onPinHashChange={setPinHash}
                 />
@@ -1293,12 +1339,20 @@ export function App() {
         open={modalOpen}
         initialType={modalInitialType}
         prefillDraft={prefillDraft}
+        householdId={store.household.id}
+        isDemoMode={store.isDemoMode}
         members={store.members}
         currentUserId={store.profile.id}
         editingTransaction={editingTx}
         onClose={handleCloseModal}
         onSubmit={handleAddTransaction}
         onUpdate={handleUpdateTransaction}
+      />
+
+      {/* Full-Screen Receipt / Payment Proof Viewer */}
+      <ReceiptViewerModal
+        transaction={viewingReceiptTx}
+        onClose={() => setViewingReceiptTx(null)}
       />
       {/* Statement QR / ID Authenticity Verifier */}
       <StatementVerifyModal

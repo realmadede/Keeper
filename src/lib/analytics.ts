@@ -1,5 +1,6 @@
 import {
   EXPENSE_CATEGORIES,
+  getCategoryMeta,
   type ExpenseCategoryId,
   type HouseholdMember,
   type HouseholdNeed,
@@ -938,4 +939,100 @@ export function computeWhoOwesWhom(
   }
 
   return settlements.sort((a, b) => b.amount - a.amount);
+}
+
+export interface MonthlyRecap {
+  monthKey: string;
+  monthLabel: string;
+  monthShort: string;
+  prevMonthShort: string;
+  entryCount: number;
+  totalPooled: number;
+  totalSpent: number;
+  prevSpent: number;
+  spentDeltaPercent: number | null;
+  topCategory: {
+    id: ExpenseCategoryId;
+    label: string;
+    amount: number;
+    prevAmount: number;
+    deltaPercent: number | null;
+  } | null;
+  monthTransactions: Transaction[];
+}
+
+export function computeMonthlyRecap(
+  transactions: Transaction[],
+  referenceDate = new Date(),
+): MonthlyRecap {
+  const year = referenceDate.getFullYear();
+  const monthIdx = referenceDate.getMonth();
+  const currentStart = new Date(year, monthIdx, 1);
+  const prevStart = new Date(year, monthIdx - 1, 1);
+
+  const monthKey = `${currentStart.getFullYear()}-${String(currentStart.getMonth() + 1).padStart(2, "0")}`;
+  const prevMonthKey = `${prevStart.getFullYear()}-${String(prevStart.getMonth() + 1).padStart(2, "0")}`;
+  const monthLabel = currentStart.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+  const monthShort = currentStart.toLocaleDateString("en-US", { month: "short" });
+  const prevMonthShort = prevStart.toLocaleDateString("en-US", { month: "short" });
+
+  const monthTransactions: Transaction[] = [];
+  let totalPooled = 0;
+  let totalSpent = 0;
+  let prevSpent = 0;
+  const catCurr = new Map<ExpenseCategoryId, number>();
+  const catPrev = new Map<ExpenseCategoryId, number>();
+
+  for (const tx of transactions) {
+    const key = tx.transaction_date.slice(0, 7);
+    if (key === monthKey) {
+      monthTransactions.push(tx);
+      if (tx.type === "contribution") {
+        totalPooled += tx.amount;
+      } else {
+        totalSpent += tx.amount;
+        if (tx.category !== "contribution") {
+          catCurr.set(tx.category, (catCurr.get(tx.category) ?? 0) + tx.amount);
+        }
+      }
+    } else if (key === prevMonthKey && tx.type === "expense") {
+      prevSpent += tx.amount;
+      if (tx.category !== "contribution") {
+        catPrev.set(tx.category, (catPrev.get(tx.category) ?? 0) + tx.amount);
+      }
+    }
+  }
+
+  const spentDeltaPercent =
+    prevSpent > 0 ? Math.round(((totalSpent - prevSpent) / prevSpent) * 100) : null;
+
+  let topCategory: MonthlyRecap["topCategory"] = null;
+  for (const [id, amount] of catCurr.entries()) {
+    if (!topCategory || amount > topCategory.amount) {
+      const prevAmount = catPrev.get(id) ?? 0;
+      const deltaPercent =
+        prevAmount > 0 ? Math.round(((amount - prevAmount) / prevAmount) * 100) : null;
+      topCategory = {
+        id,
+        label: getCategoryMeta(id).label,
+        amount,
+        prevAmount,
+        deltaPercent,
+      };
+    }
+  }
+
+  return {
+    monthKey,
+    monthLabel,
+    monthShort,
+    prevMonthShort,
+    entryCount: monthTransactions.length,
+    totalPooled,
+    totalSpent,
+    prevSpent,
+    spentDeltaPercent,
+    topCategory,
+    monthTransactions,
+  };
 }

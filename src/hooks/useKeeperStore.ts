@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getMonthKey } from "../lib/analytics";
+import type { KeeperBackupPayload } from "../lib/backup";
 import { createDemoSeed } from "../lib/demoData";
 import { formatTZS, toISODate } from "../lib/format";
 import { notifyHouseholdChange } from "../lib/notifications";
+import { deleteReceiptImage } from "../lib/receipts";
 import {
   clearLastUserId,
   enqueueOfflineItem,
@@ -46,6 +48,7 @@ import type {
   BillPaymentRecord,
   ExpenseCategoryId,
   Household,
+  HouseholdActivityLog,
   HouseholdMember,
   HouseholdNeed,
   OverspendRecoveryPlan,
@@ -70,6 +73,7 @@ export interface TransactionInput {
   description: string;
   transaction_date: string;
   paid_by?: string;
+  receipt_path?: string | null;
 }
 
 export interface KeeperStore {
@@ -91,6 +95,7 @@ export interface KeeperStore {
   needs: HouseholdNeed[];
   bills: RecurringBill[];
   billPayments: BillPaymentRecord[];
+  activityLogs: HouseholdActivityLog[];
   enterDemoMode: () => void;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (fullName: string, email: string, password: string) => Promise<void>;
@@ -175,6 +180,11 @@ export interface KeeperStore {
     record: StatementVerificationRecord | null;
     liveMatches: boolean;
     reason?: string;
+  }>;
+  restoreFromKeeperBackup: (payload: KeeperBackupPayload) => Promise<{
+    restoredTransactions: number;
+    restoredNeeds: number;
+    restoredBills: number;
   }>;
   leaveHousehold: () => Promise<void>;
 }
@@ -302,6 +312,61 @@ export function useKeeperStore(): KeeperStore {
   const [bills, setBills] = useState<RecurringBill[]>(() => bootSnap?.bills ?? []);
   const [billPayments, setBillPayments] = useState<BillPaymentRecord[]>(
     () => bootSnap?.billPayments ?? [],
+  );
+  const [activityLogs, setActivityLogs] = useState<HouseholdActivityLog[]>([]);
+
+  const recordActivityLog = useCallback(
+    async (
+      action: string,
+      entityType: string,
+      summary: string,
+      details?: Record<string, unknown>,
+      overrideHouseholdId?: string,
+    ) => {
+      const targetHouseId = overrideHouseholdId ?? household?.id;
+      if (!targetHouseId || !profile) return;
+      const entry: HouseholdActivityLog = {
+        id:
+          typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+            ? crypto.randomUUID()
+            : `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        household_id: targetHouseId,
+        actor_id: profile.id,
+        actor_name: profile.full_name,
+        action,
+        entity_type: entityType,
+        summary,
+        details: details ?? null,
+        created_at: new Date().toISOString(),
+      };
+      setActivityLogs((prev) => [entry, ...prev].slice(0, 80));
+      try {
+        const raw = localStorage.getItem("keeper_activity_logs_v1");
+        const existing: HouseholdActivityLog[] = raw ? (JSON.parse(raw) as HouseholdActivityLog[]) : [];
+        localStorage.setItem(
+          "keeper_activity_logs_v1",
+          JSON.stringify([entry, ...existing].slice(0, 120)),
+        );
+      } catch {
+        // Ignore storage quota errors
+      }
+      if (!isDemoMode && supabase) {
+        try {
+          await supabase.from("household_activity_logs").insert({
+            household_id: targetHouseId,
+            actor_id: profile.id,
+            actor_name: profile.full_name,
+            action,
+            entity_type: entityType,
+            summary,
+            details: details ?? null,
+          });
+        } catch {
+          // Ignore if household_activity_logs table is not migrated yet
+        }
+      }
+    },
+    [household?.id, isDemoMode, profile],
   );
 
   const inFlightFetchRef = useRef<Promise<void> | null>(null);
@@ -509,6 +574,7 @@ export function useKeeperStore(): KeeperStore {
               transaction_date: String(row.transaction_date),
               created_at: String(row.created_at),
               updated_at: row.updated_at ? String(row.updated_at) : null,
+              receipt_path: typeof row.receipt_path === "string" ? row.receipt_path : null,
               recorder: (rec as Profile | undefined) ?? profileMap.get(recordedById),
               payer: (pay as Profile | undefined) ?? (paidById ? profileMap.get(paidById) : undefined),
             };
@@ -698,6 +764,42 @@ export function useKeeperStore(): KeeperStore {
           }
         } catch {
           // Ignore if bill_payments table not created yet
+        }
+
+        // Load household activity log (DB table with automatic localStorage fallback)
+        try {
+          const actRes = await supabase
+            .from("household_activity_logs")
+            .select("*")
+            .eq("household_id", activeHouseholdId)
+            .order("created_at", { ascending: false })
+            .limit(80);
+          if (actRes.data && !actRes.error) {
+            setActivityLogs(
+              actRes.data.map((row: Record<string, unknown>) => ({
+                id: String(row.id),
+                household_id: String(row.household_id),
+                actor_id: row.actor_id ? String(row.actor_id) : null,
+                actor_name: String(row.actor_name ?? "Member"),
+                action: String(row.action ?? ""),
+                entity_type: String(row.entity_type ?? ""),
+                summary: String(row.summary ?? ""),
+                details:
+                  row.details && typeof row.details === "object"
+                    ? (row.details as Record<string, unknown>)
+                    : null,
+                created_at: String(row.created_at),
+              })),
+            );
+          } else {
+            const rawLocal = localStorage.getItem("keeper_activity_logs_v1");
+            if (rawLocal) {
+              const parsed = JSON.parse(rawLocal) as HouseholdActivityLog[];
+              setActivityLogs(parsed.filter((item) => item.household_id === activeHouseholdId));
+            }
+          }
+        } catch {
+          // Ignore if household_activity_logs table not created yet
         }
 
         // Merge any pending offline-queued entries into state & persist fresh offline snapshot
@@ -1401,8 +1503,9 @@ export function useKeeperStore(): KeeperStore {
       setError(err.message);
       throw err;
     }
+    void recordActivityLog("rotate_invite", "household", "Rotated the household invite code");
     await fetchHouseholdBundle(profile.id);
-  }, [fetchHouseholdBundle, household, isDemoMode, profile]);
+  }, [fetchHouseholdBundle, household, isDemoMode, profile, recordActivityLog]);
 
   const renameHousehold = useCallback(
     async (newName: string) => {
@@ -1455,9 +1558,11 @@ export function useKeeperStore(): KeeperStore {
         setError(err.message);
         throw err;
       }
+      const targetName = members.find((m) => m.user_id === userId)?.profile.full_name ?? "a roommate";
+      void recordActivityLog("promote_member", "member", `Made ${targetName} a household admin`);
       await fetchHouseholdBundle(profile.id);
     },
-    [fetchHouseholdBundle, household, isDemoMode, profile],
+    [fetchHouseholdBundle, household, isDemoMode, members, profile, recordActivityLog],
   );
 
   const removeMember = useCallback(
@@ -1471,6 +1576,7 @@ export function useKeeperStore(): KeeperStore {
       }
 
       if (!supabase || !profile) return;
+      const targetName = members.find((m) => m.user_id === userId)?.profile.full_name ?? "a roommate";
       const { error: err } = await supabase.rpc("remove_household_member", {
         target_household_id: household.id,
         target_user_id: userId,
@@ -1479,9 +1585,10 @@ export function useKeeperStore(): KeeperStore {
         setError(err.message);
         throw err;
       }
+      void recordActivityLog("remove_member", "member", `Removed ${targetName} from the household`);
       await fetchHouseholdBundle(profile.id);
     },
-    [fetchHouseholdBundle, household, isDemoMode, profile],
+    [fetchHouseholdBundle, household, isDemoMode, members, profile, recordActivityLog],
   );
 
   const addTransaction = useCallback(
@@ -1504,6 +1611,7 @@ export function useKeeperStore(): KeeperStore {
           transaction_date: input.transaction_date,
           created_at: new Date().toISOString(),
           updated_at: null,
+          receipt_path: input.receipt_path ?? null,
           recorder: profile,
           payer: payerProfile,
         };
@@ -1568,7 +1676,7 @@ export function useKeeperStore(): KeeperStore {
       }
 
       try {
-        let { error: err } = await supabase.from("transactions").insert({
+        const insertPayload: Record<string, unknown> = {
           household_id: household.id,
           recorded_by: profile.id,
           paid_by: paidById,
@@ -1577,18 +1685,25 @@ export function useKeeperStore(): KeeperStore {
           category: targetCategory,
           description: input.description.trim(),
           transaction_date: input.transaction_date,
-        });
+        };
+        if (input.receipt_path) {
+          insertPayload.receipt_path = input.receipt_path;
+        }
+        let { error: err } = await supabase.from("transactions").insert(insertPayload);
         if (err && targetCategory === "wifi_internet" && !isLikelyNetworkError(err)) {
-          const retry = await supabase.from("transactions").insert({
-            household_id: household.id,
-            recorded_by: profile.id,
-            paid_by: paidById,
-            type: input.type,
-            amount: Math.round(input.amount),
-            category: "security_internet",
-            description: input.description.trim(),
-            transaction_date: input.transaction_date,
-          });
+          const retryPayload = { ...insertPayload, category: "security_internet" };
+          const retry = await supabase.from("transactions").insert(retryPayload);
+          err = retry.error;
+        }
+        if (
+          err &&
+          input.receipt_path &&
+          !isLikelyNetworkError(err) &&
+          err.message.toLowerCase().includes("receipt_path")
+        ) {
+          const fallbackPayload = { ...insertPayload };
+          delete fallbackPayload.receipt_path;
+          const retry = await supabase.from("transactions").insert(fallbackPayload);
           err = retry.error;
         }
         if (err) {
@@ -1618,6 +1733,12 @@ export function useKeeperStore(): KeeperStore {
       const paidById = input.type === "contribution" ? input.paid_by || profile.id : profile.id;
       const nowIso = new Date().toISOString();
 
+      const existingTx = transactions.find((tx) => tx.id === id) ?? null;
+      const nextAmount = Math.round(input.amount);
+      const nextDesc = input.description.trim().slice(0, 200);
+      const nextReceiptPath =
+        input.receipt_path !== undefined ? input.receipt_path : existingTx?.receipt_path ?? null;
+
       if (isDemoMode) {
         const payerProfile = members.find((m) => m.user_id === paidById)?.profile ?? profile;
         setTransactions((prev) =>
@@ -1627,11 +1748,12 @@ export function useKeeperStore(): KeeperStore {
                 ? {
                     ...tx,
                     type: input.type,
-                    amount: Math.round(input.amount),
+                    amount: nextAmount,
                     category: input.type === "contribution" ? "contribution" : input.category,
-                    description: input.description.trim(),
+                    description: nextDesc,
                     transaction_date: input.transaction_date,
                     paid_by: paidById,
+                    receipt_path: nextReceiptPath,
                     payer: payerProfile,
                     updated_at: nowIso,
                   }
@@ -1643,36 +1765,72 @@ export function useKeeperStore(): KeeperStore {
                 b.created_at.localeCompare(a.created_at),
             ),
         );
+        const changeSummary =
+          existingTx && existingTx.amount !== nextAmount
+            ? `Edited ${nextDesc}: ${formatTZS(existingTx.amount)} -> ${formatTZS(nextAmount)}`
+            : `Edited ${nextDesc} (${formatTZS(nextAmount)})`;
+        void recordActivityLog("edit_transaction", "transaction", changeSummary);
         return;
       }
 
       if (!supabase) return;
       markLocalWrite(id);
-      const { error: err } = await supabase
-        .from("transactions")
-        .update({
-          type: input.type,
-          amount: Math.round(input.amount),
-          category: input.type === "contribution" ? "contribution" : input.category,
-          description: input.description.trim().slice(0, 200),
-          transaction_date: input.transaction_date,
-          paid_by: paidById,
-        })
-        .eq("id", id);
+      const updatePayload: Record<string, unknown> = {
+        type: input.type,
+        amount: nextAmount,
+        category: input.type === "contribution" ? "contribution" : input.category,
+        description: nextDesc,
+        transaction_date: input.transaction_date,
+        paid_by: paidById,
+      };
+      if (input.receipt_path !== undefined) {
+        updatePayload.receipt_path = input.receipt_path;
+      }
+      let { error: err } = await supabase.from("transactions").update(updatePayload).eq("id", id);
+      if (
+        err &&
+        input.receipt_path !== undefined &&
+        err.message.toLowerCase().includes("receipt_path")
+      ) {
+        const fallbackUpdate = { ...updatePayload };
+        delete fallbackUpdate.receipt_path;
+        const retry = await supabase.from("transactions").update(fallbackUpdate).eq("id", id);
+        err = retry.error;
+      }
       if (err) {
         setError(err.message);
         throw err;
       }
+      if (
+        existingTx?.receipt_path &&
+        input.receipt_path !== undefined &&
+        existingTx.receipt_path !== input.receipt_path
+      ) {
+        void deleteReceiptImage(existingTx.receipt_path);
+      }
+      const changeSummary =
+        existingTx && existingTx.amount !== nextAmount
+          ? `Edited ${nextDesc}: ${formatTZS(existingTx.amount)} -> ${formatTZS(nextAmount)}`
+          : `Edited ${nextDesc} (${formatTZS(nextAmount)})`;
+      void recordActivityLog("edit_transaction", "transaction", changeSummary);
       await fetchHouseholdBundle(profile.id);
     },
-    [fetchHouseholdBundle, household, isDemoMode, members, profile],
+    [fetchHouseholdBundle, household, isDemoMode, members, profile, recordActivityLog, transactions],
   );
 
   const deleteTransaction = useCallback(
     async (id: string) => {
       setError(null);
+      const existingTx = transactions.find((t) => t.id === id) ?? null;
       if (isDemoMode) {
         setTransactions((prev) => prev.filter((t) => t.id !== id));
+        if (existingTx) {
+          void recordActivityLog(
+            "delete_transaction",
+            "transaction",
+            `Deleted ${existingTx.type}: ${existingTx.description} (${formatTZS(existingTx.amount)})`,
+          );
+        }
         return;
       }
       if (!supabase || !profile) return;
@@ -1681,9 +1839,19 @@ export function useKeeperStore(): KeeperStore {
         setError(err.message);
         throw err;
       }
+      if (existingTx?.receipt_path) {
+        void deleteReceiptImage(existingTx.receipt_path);
+      }
+      if (existingTx) {
+        void recordActivityLog(
+          "delete_transaction",
+          "transaction",
+          `Deleted ${existingTx.type}: ${existingTx.description} (${formatTZS(existingTx.amount)})`,
+        );
+      }
       await fetchHouseholdBundle(profile.id);
     },
-    [fetchHouseholdBundle, isDemoMode, profile],
+    [fetchHouseholdBundle, isDemoMode, profile, recordActivityLog, transactions],
   );
 
   const addNeed = useCallback(
@@ -2490,8 +2658,12 @@ export function useKeeperStore(): KeeperStore {
   const deleteBill = useCallback(
     async (id: string) => {
       setError(null);
+      const existingBill = bills.find((b) => b.id === id) ?? null;
       if (isDemoMode) {
         setBills((prev) => prev.filter((b) => b.id !== id));
+        if (existingBill) {
+          void recordActivityLog("delete_bill", "bill", `Removed bill: ${existingBill.title}`);
+        }
         return;
       }
       if (!supabase || !profile) return;
@@ -2500,25 +2672,35 @@ export function useKeeperStore(): KeeperStore {
         setError(err.message);
         throw err;
       }
+      if (existingBill) {
+        void recordActivityLog("delete_bill", "bill", `Removed bill: ${existingBill.title}`);
+      }
       await fetchHouseholdBundle(profile.id);
     },
-    [fetchHouseholdBundle, isDemoMode, profile],
+    [bills, fetchHouseholdBundle, isDemoMode, profile, recordActivityLog],
   );
 
   const updateBudget = useCallback(
     async (weeklyBudget: number, memberShare: number) => {
       setError(null);
       if (!household) return;
+      const roundedBudget = Math.round(weeklyBudget);
+      const roundedShare = Math.round(memberShare);
 
       if (isDemoMode) {
         setHousehold((prev) =>
           prev
             ? {
                 ...prev,
-                weekly_budget_target: Math.round(weeklyBudget),
-                member_weekly_share: Math.round(memberShare),
+                weekly_budget_target: roundedBudget,
+                member_weekly_share: roundedShare,
               }
             : prev,
+        );
+        void recordActivityLog(
+          "update_budget",
+          "budget",
+          `Set weekly target to ${formatTZS(roundedBudget)} (${formatTZS(roundedShare)}/member)`,
         );
         return;
       }
@@ -2527,17 +2709,22 @@ export function useKeeperStore(): KeeperStore {
       const { error: err } = await supabase
         .from("households")
         .update({
-          weekly_budget_target: Math.round(weeklyBudget),
-          member_weekly_share: Math.round(memberShare),
+          weekly_budget_target: roundedBudget,
+          member_weekly_share: roundedShare,
         })
         .eq("id", household.id);
       if (err) {
         setError(err.message);
         throw err;
       }
+      void recordActivityLog(
+        "update_budget",
+        "budget",
+        `Set weekly target to ${formatTZS(roundedBudget)} (${formatTZS(roundedShare)}/member)`,
+      );
       await fetchHouseholdBundle(profile.id);
     },
-    [fetchHouseholdBundle, household, isDemoMode, profile],
+    [fetchHouseholdBundle, household, isDemoMode, profile, recordActivityLog],
   );
 
   const updateOverspendPlan = useCallback(
@@ -2854,6 +3041,145 @@ export function useKeeperStore(): KeeperStore {
     await fetchHouseholdBundle(profile.id);
   }, [fetchHouseholdBundle, household, isDemoMode, profile]);
 
+  const restoreFromKeeperBackup = useCallback(
+    async (payload: KeeperBackupPayload) => {
+      setError(null);
+      if (!household || !profile) {
+        throw new Error("Sign in to a household before restoring a backup.");
+      }
+      const isAdmin = members.some((m) => m.user_id === profile.id && m.role === "admin");
+      if (!isAdmin) {
+        throw new Error("Only a household admin can restore a backup.");
+      }
+      if (isDemoMode || !supabase) {
+        throw new Error("Backup restore requires a live Supabase household.");
+      }
+
+      const memberIds = new Set(members.map((m) => m.user_id));
+      const safeUserId = (id: string | null | undefined) =>
+        id && memberIds.has(id) ? id : profile.id;
+
+      const existingTxIds = new Set(transactions.map((t) => t.id));
+      const existingTxKeys = new Set(
+        transactions.map(
+          (t) =>
+            `${t.transaction_date}|${t.type}|${t.category}|${Math.round(t.amount)}|${t.description.trim()}`,
+        ),
+      );
+      const missingTxRows = (payload.transactions ?? [])
+        .filter((t) => {
+          if (existingTxIds.has(t.id)) return false;
+          const key = `${t.transaction_date}|${t.type}|${t.category}|${Math.round(t.amount)}|${t.description.trim()}`;
+          return !existingTxKeys.has(key);
+        })
+        .map((t) => ({
+          household_id: household.id,
+          recorded_by: safeUserId(t.recorded_by),
+          paid_by: safeUserId(t.paid_by ?? t.recorded_by),
+          type: t.type === "contribution" ? "contribution" : "expense",
+          amount: Math.max(1, Math.round(Number(t.amount) || 0)),
+          category: t.type === "contribution" ? "contribution" : t.category,
+          description: String(t.description ?? "").trim().slice(0, 200) || "Restored entry",
+          transaction_date: t.transaction_date,
+        }));
+
+      const existingNeedIds = new Set(needs.map((n) => n.id));
+      const existingNeedKeys = new Set(
+        needs.map((n) => `${n.title.trim().toLowerCase()}|${n.category}|${Boolean(n.is_bought)}`),
+      );
+      const missingNeedRows = (payload.needs ?? [])
+        .filter((n) => {
+          if (existingNeedIds.has(n.id)) return false;
+          const key = `${n.title.trim().toLowerCase()}|${n.category}|${Boolean(n.is_bought)}`;
+          return !existingNeedKeys.has(key);
+        })
+        .map((n) => ({
+          household_id: household.id,
+          added_by: safeUserId(n.added_by),
+          title: String(n.title ?? "").trim().slice(0, 120) || "Restored item",
+          quantity: n.quantity ?? null,
+          estimated_amount: n.estimated_amount ?? null,
+          actual_amount: n.actual_amount ?? null,
+          category: n.category,
+          is_bought: Boolean(n.is_bought),
+          bought_at: n.bought_at ?? null,
+        }));
+
+      const existingBillIds = new Set(bills.map((b) => b.id));
+      const existingBillKeys = new Set(
+        bills.map((b) => `${b.title.trim().toLowerCase()}|${Math.round(b.amount)}|${b.due_day}`),
+      );
+      const missingBillRows = (payload.bills ?? [])
+        .filter((b) => {
+          if (existingBillIds.has(b.id)) return false;
+          const key = `${b.title.trim().toLowerCase()}|${Math.round(b.amount)}|${b.due_day}`;
+          return !existingBillKeys.has(key);
+        })
+        .map((b) => ({
+          household_id: household.id,
+          created_by: safeUserId(b.created_by),
+          title: String(b.title ?? "").trim().slice(0, 120) || "Restored bill",
+          amount: Math.max(1, Math.round(Number(b.amount) || 0)),
+          category: b.category,
+          due_day: Math.min(31, Math.max(1, Math.round(Number(b.due_day) || 1))),
+          last_paid_month: b.last_paid_month ?? null,
+        }));
+
+      let restoredTransactions = 0;
+      let restoredNeeds = 0;
+      let restoredBills = 0;
+
+      if (missingTxRows.length > 0) {
+        const { error: txErr } = await supabase.from("transactions").insert(missingTxRows);
+        if (txErr) {
+          setError(txErr.message);
+          throw txErr;
+        }
+        restoredTransactions = missingTxRows.length;
+      }
+
+      if (missingNeedRows.length > 0) {
+        const { error: needErr } = await supabase.from("household_needs").insert(missingNeedRows);
+        if (needErr) {
+          setError(needErr.message);
+          throw needErr;
+        }
+        restoredNeeds = missingNeedRows.length;
+      }
+
+      if (missingBillRows.length > 0) {
+        const { error: billErr } = await supabase.from("recurring_bills").insert(missingBillRows);
+        if (billErr) {
+          setError(billErr.message);
+          throw billErr;
+        }
+        restoredBills = missingBillRows.length;
+      }
+
+      if (restoredTransactions + restoredNeeds + restoredBills > 0) {
+        void recordActivityLog(
+          "restore_backup",
+          "household",
+          `Restored ${restoredTransactions} entries, ${restoredNeeds} needs, and ${restoredBills} bills from backup`,
+        );
+        await fetchHouseholdBundle(profile.id);
+      }
+
+      return { restoredTransactions, restoredNeeds, restoredBills };
+    },
+    [
+      bills,
+      fetchHouseholdBundle,
+      household,
+      isDemoMode,
+      members,
+      needs,
+      profile,
+      recordActivityLog,
+      transactions,
+    ],
+  );
+
   return {
     loading,
     refreshing,
@@ -2873,6 +3199,7 @@ export function useKeeperStore(): KeeperStore {
     needs,
     bills,
     billPayments,
+    activityLogs,
     enterDemoMode,
     signIn,
     signUp,
@@ -2910,6 +3237,7 @@ export function useKeeperStore(): KeeperStore {
     submitAppFeedback,
     createStatementVerification,
     verifyStatementCode,
+    restoreFromKeeperBackup,
     leaveHousehold,
   };
 }

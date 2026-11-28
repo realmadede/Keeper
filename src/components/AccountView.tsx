@@ -43,7 +43,14 @@ import type { Profile, RecurringBill } from "../types";
 import { LegalModal, type LegalDocType } from "./LegalModal";
 import { SoftButton, SoftInput } from "./LightControls";
 import { MaskedSecretInput } from "./MaskedSecretInput";
-import { getStoredPinHash, hashPin, setStoredPinHash } from "./PinLockScreen";
+import {
+  getPinLockDelaySeconds,
+  getStoredPinHash,
+  hashPin,
+  setPinLockDelaySeconds,
+  setStoredPinHash,
+  type PinLockDelaySeconds,
+} from "./PinLockScreen";
 import { SupportAndAboutCard, type AppFeedbackInput } from "./SupportAndAboutCard";
 
 const AVATAR_SWATCHES = [
@@ -74,6 +81,11 @@ interface AccountViewProps {
   onExportEncryptedBackup: (
     passphrase: string,
   ) => Promise<{ filename: string; savedToDownloads: boolean }>;
+  onRestoreBackup?: (payload: KeeperBackupPayload) => Promise<{
+    restoredTransactions: number;
+    restoredNeeds: number;
+    restoredBills: number;
+  }>;
   onSubmitFeedback: (input: AppFeedbackInput) => Promise<void>;
   onPinHashChange: (hash: string | null) => void;
 }
@@ -93,6 +105,7 @@ export function AccountView({
   onSignOut,
   onSignOutOtherDevices,
   onExportEncryptedBackup,
+  onRestoreBackup,
   onSubmitFeedback,
   onPinHashChange,
 }: AccountViewProps) {
@@ -123,6 +136,9 @@ export function AccountView({
 
   // Optional App PIN Lock, Biometrics & Notifications state
   const [hasPin, setHasPin] = useState(() => Boolean(getStoredPinHash()));
+  const [lockDelaySec, setLockDelaySec] = useState<PinLockDelaySeconds>(() =>
+    getPinLockDelaySeconds(),
+  );
   const [showPinForm, setShowPinForm] = useState(false);
   const [pinInput, setPinInput] = useState("");
   const [pinConfirm, setPinConfirm] = useState("");
@@ -161,6 +177,10 @@ export function AccountView({
 
   const [confirmWipeSignOut, setConfirmWipeSignOut] = useState(false);
   const [wipingPhone, setWipingPhone] = useState(false);
+  const [confirmRestoreBackup, setConfirmRestoreBackup] = useState(false);
+  const [restoringBackup, setRestoringBackup] = useState(false);
+  const [restoreMsg, setRestoreMsg] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -436,6 +456,27 @@ export function AccountView({
     }
   };
 
+  const handleRestoreVerifiedBackup = async () => {
+    if (!verifiedBackup || !onRestoreBackup) return;
+    setRestoreError(null);
+    setRestoreMsg(null);
+    setRestoringBackup(true);
+    try {
+      const res = await onRestoreBackup(verifiedBackup);
+      setConfirmRestoreBackup(false);
+      const total = res.restoredTransactions + res.restoredNeeds + res.restoredBills;
+      setRestoreMsg(
+        total === 0
+          ? "Everything in this backup is already in your household."
+          : `Restored ${res.restoredTransactions} entries, ${res.restoredNeeds} needs, and ${res.restoredBills} bills.`,
+      );
+    } catch (err) {
+      setRestoreError(err instanceof Error ? err.message : "Could not restore backup.");
+    } finally {
+      setRestoringBackup(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       {/* My Profile & Account Settings */}
@@ -673,6 +714,40 @@ export function AccountView({
             <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-700">
               <CheckCircle2 className="h-3.5 w-3.5" />
               <span>{pinSavedMsg}</span>
+            </div>
+          )}
+
+          {hasPin && !showPinForm && (
+            <div className="flex items-center justify-between gap-2 border-t border-stone-900/[0.06] pt-2.5">
+              <span className="text-[11px] font-medium text-[#52525B]">Auto-lock after leaving</span>
+              <div className="flex items-center gap-1">
+                {(
+                  [
+                    { value: 0, label: "Immediately" },
+                    { value: 60, label: "1 min" },
+                    { value: 300, label: "5 min" },
+                  ] as const
+                ).map((opt) => {
+                  const active = lockDelaySec === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => {
+                        setLockDelaySec(opt.value);
+                        setPinLockDelaySeconds(opt.value);
+                      }}
+                      className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                        active
+                          ? "bg-[#1C1C1E] text-white"
+                          : "border border-stone-900/10 bg-white text-[#52525B] hover:text-[#1C1C1E]"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
 
@@ -1034,18 +1109,72 @@ export function AccountView({
                           </p>
                         )}
                         {verifiedBackup && (
-                          <div className="rounded-md border border-emerald-700/20 bg-emerald-50/80 p-2 text-[11px] text-emerald-900 space-y-0.5">
-                            <div className="font-semibold">
-                              Valid backup · {verifiedBackup.household.name}
+                          <div className="rounded-md border border-emerald-700/20 bg-emerald-50/80 p-2.5 text-[11px] text-emerald-900 space-y-2">
+                            <div className="space-y-0.5">
+                              <div className="font-semibold">
+                                Valid backup · {verifiedBackup.household.name}
+                              </div>
+                              <div>
+                                {verifiedBackup.transactions.length} entries ·{" "}
+                                {verifiedBackup.needs.length} needs · {verifiedBackup.bills.length}{" "}
+                                bills
+                              </div>
+                              <div className="text-[10px] text-emerald-800/80">
+                                Saved {new Date(verifiedBackup.exportedAt).toLocaleString()}
+                              </div>
                             </div>
-                            <div>
-                              {verifiedBackup.transactions.length} entries ·{" "}
-                              {verifiedBackup.needs.length} needs · {verifiedBackup.bills.length}{" "}
-                              bills
-                            </div>
-                            <div className="text-[10px] text-emerald-800/80">
-                              Saved {new Date(verifiedBackup.exportedAt).toLocaleString()}
-                            </div>
+
+                            {memberRole === "admin" && onRestoreBackup && (
+                              <div className="border-t border-emerald-800/15 pt-2 space-y-1.5">
+                                {confirmRestoreBackup ? (
+                                  <div className="space-y-1.5">
+                                    <p className="text-[11px] font-medium text-emerald-950 leading-snug">
+                                      Add back any missing entries, needs, or bills from this backup
+                                      without duplicating existing records?
+                                    </p>
+                                    <div className="flex items-center justify-end gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmRestoreBackup(false)}
+                                        className="rounded-md border border-stone-900/10 bg-white px-2 py-1 text-[11px] font-medium text-[#52525B] cursor-pointer"
+                                      >
+                                        Cancel
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={restoringBackup}
+                                        onClick={() => void handleRestoreVerifiedBackup()}
+                                        className="rounded-md bg-[#1C1C1E] px-2.5 py-1 text-[11px] font-medium text-white disabled:opacity-50 cursor-pointer"
+                                      >
+                                        {restoringBackup ? "Restoring..." : "Confirm restore"}
+                                      </button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setConfirmRestoreBackup(true);
+                                      setRestoreError(null);
+                                      setRestoreMsg(null);
+                                    }}
+                                    className="w-full rounded-md bg-[#1C1C1E] px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-[#2C2C30] cursor-pointer"
+                                  >
+                                    Restore missing records to house (Admin)
+                                  </button>
+                                )}
+                                {restoreMsg && (
+                                  <p className="text-[11px] font-medium text-emerald-800">
+                                    {restoreMsg}
+                                  </p>
+                                )}
+                                {restoreError && (
+                                  <p className="text-[11px] font-medium text-rose-700">
+                                    {restoreError}
+                                  </p>
+                                )}
+                              </div>
+                            )}
                           </div>
                         )}
                         <SoftButton

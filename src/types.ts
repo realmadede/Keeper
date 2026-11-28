@@ -59,6 +59,18 @@ export interface StatementVerificationRecord {
   created_at: string;
 }
 
+export interface HouseholdActivityLog {
+  id: string;
+  household_id: string;
+  actor_id: string | null;
+  actor_name: string;
+  action: string;
+  entity_type: string;
+  summary: string;
+  details?: Record<string, unknown> | null;
+  created_at: string;
+}
+
 export interface Household {
   id: string;
   name: string;
@@ -93,6 +105,7 @@ export interface Transaction {
   transaction_date: string; // YYYY-MM-DD
   created_at: string;
   updated_at?: string | null;
+  receipt_path?: string | null;
   recorder?: Profile;
   payer?: Profile;
 }
