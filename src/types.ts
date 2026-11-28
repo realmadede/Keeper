@@ -105,7 +105,6 @@ export interface Transaction {
   transaction_date: string; // YYYY-MM-DD
   created_at: string;
   updated_at?: string | null;
-  receipt_path?: string | null;
   recorder?: Profile;
   payer?: Profile;
 }

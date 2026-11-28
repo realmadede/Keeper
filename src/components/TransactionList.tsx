@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Pencil, Receipt, Trash2 } from "lucide-react";
+import { Pencil, Trash2 } from "lucide-react";
 import { formatShortDate, formatTZS, getInitials } from "../lib/format";
 import { getCategoryMeta, type Transaction } from "../types";
 
@@ -10,7 +10,6 @@ interface TransactionListProps {
   newTransactionIds?: Set<string>;
   onEdit: (tx: Transaction) => void;
   onDelete: (id: string) => Promise<void>;
-  onViewReceipt?: (tx: Transaction) => void;
   maxItems?: number;
   onViewAll?: () => void;
   emptyState?: ReactNode;
@@ -23,7 +22,6 @@ export function TransactionList({
   newTransactionIds,
   onEdit,
   onDelete,
-  onViewReceipt,
   maxItems,
   onViewAll,
   emptyState,
@@ -125,12 +123,6 @@ export function TransactionList({
                             Edited
                           </span>
                         )}
-                        {tx.receipt_path && (
-                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-[#F6F1E7] px-1.5 py-0.5 text-[11px] font-medium text-[#8F703F]">
-                            <Receipt className="h-2.5 w-2.5" />
-                            Receipt
-                          </span>
-                        )}
                       </div>
                       <div className="truncate text-xs text-[#8E8E93] mt-0.5">
                         {cat.label} · {formatShortDate(tx.transaction_date)}
@@ -169,61 +161,49 @@ export function TransactionList({
                       )}{" "}
                       on {tx.transaction_date}
                     </span>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {tx.receipt_path && onViewReceipt && (
-                        <button
-                          type="button"
-                          onClick={() => onViewReceipt(tx)}
-                          className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-1 text-xs font-medium text-[#8F703F] border border-[#D6B57C]/40 hover:bg-[#FDFBF7] cursor-pointer"
-                        >
-                          <Receipt className="h-3 w-3" />
-                          View receipt
-                        </button>
-                      )}
-                      {canManage && (
-                        <>
-                          {confirmingDelete ? (
-                            <>
-                              <span className="text-rose-700 font-medium">Delete entry?</span>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteId(null)}
-                                className="rounded-md bg-white px-2 py-1 text-xs font-medium text-[#52525B] border border-stone-900/10 hover:bg-stone-50 cursor-pointer"
-                              >
-                                Cancel
-                              </button>
-                              <button
-                                type="button"
-                                disabled={deletingId === tx.id}
-                                onClick={() => void handleDelete(tx.id)}
-                                className="rounded-md bg-rose-700 px-2 py-1 text-xs font-medium text-white hover:bg-rose-800 disabled:opacity-50 cursor-pointer"
-                              >
-                                {deletingId === tx.id ? "Deleting..." : "Confirm"}
-                              </button>
-                            </>
-                          ) : (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => onEdit(tx)}
-                                className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-1 text-xs font-medium text-[#1C1C1E] border border-stone-900/10 hover:bg-stone-50 cursor-pointer"
-                              >
-                                <Pencil className="h-3 w-3" />
-                                Edit
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteId(tx.id)}
-                                className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-1 text-xs font-medium text-rose-700 border border-rose-700/20 hover:bg-rose-50 cursor-pointer"
-                              >
-                                <Trash2 className="h-3 w-3" />
-                                Delete
-                              </button>
-                            </>
-                          )}
-                        </>
-                      )}
-                    </div>
+                    {canManage && (
+                      <div className="flex items-center gap-1.5">
+                        {confirmingDelete ? (
+                          <>
+                            <span className="text-rose-700 font-medium">Delete entry?</span>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="rounded-md bg-white px-2 py-1 text-xs font-medium text-[#52525B] border border-stone-900/10 hover:bg-stone-50 cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              disabled={deletingId === tx.id}
+                              onClick={() => void handleDelete(tx.id)}
+                              className="rounded-md bg-rose-700 px-2 py-1 text-xs font-medium text-white hover:bg-rose-800 disabled:opacity-50 cursor-pointer"
+                            >
+                              {deletingId === tx.id ? "Deleting..." : "Confirm"}
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => onEdit(tx)}
+                              className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-1 text-xs font-medium text-[#1C1C1E] border border-stone-900/10 hover:bg-stone-50 cursor-pointer"
+                            >
+                              <Pencil className="h-3 w-3" />
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(tx.id)}
+                              className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-1 text-xs font-medium text-rose-700 border border-rose-700/20 hover:bg-rose-50 cursor-pointer"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              Delete
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

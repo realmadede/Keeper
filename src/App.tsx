@@ -39,7 +39,6 @@ import {
   PinLockScreen,
   shouldLockAfterBackground,
 } from "./components/PinLockScreen";
-import { ReceiptViewerModal } from "./components/ReceiptViewerModal";
 import { StatementVerifyModal } from "./components/StatementVerifyModal";
 import { TransactionList } from "./components/TransactionList";
 import { UpdateAvailableScreen } from "./components/UpdateAvailableScreen";
@@ -225,7 +224,6 @@ export function App() {
   const backgroundedAtRef = useRef<number | null>(null);
   const [pinHash, setPinHash] = useState<string | null>(() => getStoredPinHash());
   const [isLocked, setIsLocked] = useState<boolean>(() => Boolean(getStoredPinHash()));
-  const [viewingReceiptTx, setViewingReceiptTx] = useState<Transaction | null>(null);
 
   // Re-lock app according to configured Auto-Lock timer when returning from background
   useEffect(() => {
@@ -1380,7 +1378,6 @@ export function App() {
                 newTransactionIds={newTransactionIds}
                 onEdit={handleOpenEdit}
                 onDelete={handleDeleteTransaction}
-                onViewReceipt={setViewingReceiptTx}
                 maxItems={5}
                 onViewAll={() => handleSelectTab("ledger")}
               />
@@ -1408,7 +1405,6 @@ export function App() {
                   newTransactionIds={newTransactionIds}
                   onEdit={handleOpenEdit}
                   onDelete={handleDeleteTransaction}
-                  onViewReceipt={setViewingReceiptTx}
                   onExportPdf={handleExportLedgerPdf}
                   onOpenVerifyPdf={() => {
                     setVerifyInitialCode(null);
@@ -1643,20 +1639,12 @@ export function App() {
         open={modalOpen}
         initialType={modalInitialType}
         prefillDraft={prefillDraft}
-        householdId={store.household.id}
-        isDemoMode={store.isDemoMode}
         members={store.members}
         currentUserId={store.profile.id}
         editingTransaction={editingTx}
         onClose={handleCloseModal}
         onSubmit={handleAddTransaction}
         onUpdate={handleUpdateTransaction}
-      />
-
-      {/* Full-Screen Receipt / Payment Proof Viewer */}
-      <ReceiptViewerModal
-        transaction={viewingReceiptTx}
-        onClose={() => setViewingReceiptTx(null)}
       />
 
       {/* Statement QR / ID Authenticity Verifier */}
