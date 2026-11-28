@@ -459,8 +459,9 @@ export function HouseholdView({
                   <div className="mt-2 flex flex-wrap items-center justify-end gap-1.5 pl-12">
                     {confirmingRemove ? (
                       <>
-                        <span className="mr-auto text-xs text-rose-700 font-medium">
-                          Remove from house?
+                        <span className="mr-auto text-xs text-rose-700 font-medium leading-snug">
+                          Remove from house? They lose access right away (useful if their phone was
+                          stolen) and can rejoin later with an invite code.
                         </span>
                         <button
                           type="button"

@@ -101,6 +101,7 @@ export interface KeeperStore {
   updateProfile: (fullName: string, avatarColor: string) => Promise<void>;
   deleteAccount: () => Promise<void>;
   signOut: () => Promise<void>;
+  signOutOtherDevices: () => Promise<void>;
   createHousehold: (name: string, weeklyBudget: number, memberShare: number) => Promise<void>;
   joinHousehold: (inviteCode: string) => Promise<void>;
   regenerateInviteCode: () => Promise<void>;
@@ -1320,6 +1321,16 @@ export function useKeeperStore(): KeeperStore {
     setBillPayments([]);
     if (supabase) {
       await supabase.auth.signOut({ scope: "local" });
+    }
+  }, [isDemoMode]);
+
+  const signOutOtherDevices = useCallback(async () => {
+    setError(null);
+    if (isDemoMode || !supabase) return;
+    const { error: err } = await supabase.auth.signOut({ scope: "others" });
+    if (err) {
+      setError(err.message);
+      throw err;
     }
   }, [isDemoMode]);
 
@@ -2872,6 +2883,7 @@ export function useKeeperStore(): KeeperStore {
     updateProfile,
     deleteAccount,
     signOut,
+    signOutOtherDevices,
     createHousehold,
     joinHousehold,
     regenerateInviteCode,

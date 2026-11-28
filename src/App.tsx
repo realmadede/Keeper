@@ -47,6 +47,11 @@ import {
   JS_DAY_SHORT,
   resolveWeekStartDay,
 } from "./lib/analytics";
+import {
+  buildKeeperBackupFilename,
+  createEncryptedKeeperBackup,
+  exportKeeperBackupFile,
+} from "./lib/backup";
 import { formatTZS, toISODate } from "./lib/format";
 import {
   buildLedgerPdfBytes,
@@ -1230,6 +1235,28 @@ export function App() {
                   onLeaveHousehold={store.leaveHousehold}
                   onDeleteAccount={store.deleteAccount}
                   onSignOut={store.signOut}
+                  onSignOutOtherDevices={async () => {
+                    await store.signOutOtherDevices();
+                    showToast("Signed out all other devices");
+                  }}
+                  onExportEncryptedBackup={async (passphrase) => {
+                    const content = await createEncryptedKeeperBackup(
+                      {
+                        profile: store.profile!,
+                        household: store.household!,
+                        members: store.members,
+                        transactions: store.transactions,
+                        needs: store.needs,
+                        bills: store.bills,
+                        billPayments: store.billPayments,
+                      },
+                      passphrase,
+                    );
+                    const filename = buildKeeperBackupFilename(store.household!.name);
+                    const delivery = await exportKeeperBackupFile(content, filename);
+                    showToast(`Encrypted backup saved (${filename})`);
+                    return { filename, savedToDownloads: delivery.savedToDownloads };
+                  }}
                   onSubmitFeedback={store.submitAppFeedback}
                   onPinHashChange={setPinHash}
                 />

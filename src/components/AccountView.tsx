@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -9,6 +9,8 @@ import {
   ChevronUp,
   Database,
   DoorOpen,
+  Download,
+  FileCheck2,
   Fingerprint,
   KeyRound,
   Lock,
@@ -16,9 +18,12 @@ import {
   Pencil,
   RefreshCw,
   Shield,
+  ShieldAlert,
+  Smartphone,
   Trash2,
   User,
 } from "lucide-react";
+import { decryptKeeperBackup, type KeeperBackupPayload } from "../lib/backup";
 import {
   checkBiometricAvailable,
   isBiometricsEnabled,
@@ -65,6 +70,10 @@ interface AccountViewProps {
   onLeaveHousehold: () => Promise<void>;
   onDeleteAccount: () => Promise<void>;
   onSignOut: () => Promise<void>;
+  onSignOutOtherDevices: () => Promise<void>;
+  onExportEncryptedBackup: (
+    passphrase: string,
+  ) => Promise<{ filename: string; savedToDownloads: boolean }>;
   onSubmitFeedback: (input: AppFeedbackInput) => Promise<void>;
   onPinHashChange: (hash: string | null) => void;
 }
@@ -82,6 +91,8 @@ export function AccountView({
   onLeaveHousehold,
   onDeleteAccount,
   onSignOut,
+  onSignOutOtherDevices,
+  onExportEncryptedBackup,
   onSubmitFeedback,
   onPinHashChange,
 }: AccountViewProps) {
@@ -125,6 +136,31 @@ export function AccountView({
   const [notifsOn, setNotifsOn] = useState(() => isNotificationsEnabled());
   const [notifStatus, setNotifStatus] = useState<string | null>(null);
   const canUseNotifications = isNotificationSupported();
+
+  // Phone transfer & stolen-phone safety state
+  const [confirmSignOutOthers, setConfirmSignOutOthers] = useState(false);
+  const [signingOutOthers, setSigningOutOthers] = useState(false);
+  const [othersSignedOutMsg, setOthersSignedOutMsg] = useState<string | null>(null);
+  const [othersError, setOthersError] = useState<string | null>(null);
+
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [syncingTransfer, setSyncingTransfer] = useState(false);
+  const [backupPassphrase, setBackupPassphrase] = useState("");
+  const [exportingBackup, setExportingBackup] = useState(false);
+  const [backupMsg, setBackupMsg] = useState<string | null>(null);
+  const [backupError, setBackupError] = useState<string | null>(null);
+
+  const [verifyBackupOpen, setVerifyBackupOpen] = useState(false);
+  const [verifyBackupPass, setVerifyBackupPass] = useState("");
+  const [verifyBackupFileText, setVerifyBackupFileText] = useState<string | null>(null);
+  const [verifyBackupFileName, setVerifyBackupFileName] = useState<string | null>(null);
+  const [verifyingBackup, setVerifyingBackup] = useState(false);
+  const [verifiedBackup, setVerifiedBackup] = useState<KeeperBackupPayload | null>(null);
+  const [verifyBackupError, setVerifyBackupError] = useState<string | null>(null);
+  const backupFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [confirmWipeSignOut, setConfirmWipeSignOut] = useState(false);
+  const [wipingPhone, setWipingPhone] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -294,6 +330,110 @@ export function AccountView({
     clearHouseholdSnapshot(profile.id);
     setCacheClearedMsg("Local offline cache cleared");
     setTimeout(() => setCacheClearedMsg(null), 2400);
+  };
+
+  const handleSignOutOthers = async () => {
+    setOthersError(null);
+    setOthersSignedOutMsg(null);
+    setSigningOutOthers(true);
+    try {
+      await onSignOutOtherDevices();
+      setConfirmSignOutOthers(false);
+      setOthersSignedOutMsg("All other phones have been signed out");
+      setTimeout(() => setOthersSignedOutMsg(null), 3500);
+    } catch (err) {
+      setOthersError(err instanceof Error ? err.message : "Could not sign out other devices.");
+    } finally {
+      setSigningOutOthers(false);
+    }
+  };
+
+  const handleSyncForTransfer = async () => {
+    if (!onSyncNow) return;
+    setSyncingTransfer(true);
+    try {
+      await onSyncNow();
+    } finally {
+      setSyncingTransfer(false);
+    }
+  };
+
+  const handleExportBackup = async (e: FormEvent) => {
+    e.preventDefault();
+    setBackupError(null);
+    setBackupMsg(null);
+    if (backupPassphrase.trim().length < 6) {
+      setBackupError("Use at least 6 characters to lock your backup.");
+      return;
+    }
+    setExportingBackup(true);
+    try {
+      const res = await onExportEncryptedBackup(backupPassphrase);
+      setBackupPassphrase("");
+      setBackupMsg(
+        res.savedToDownloads
+          ? `Encrypted backup saved (${res.filename})`
+          : `Encrypted backup ready (${res.filename})`,
+      );
+      setTimeout(() => setBackupMsg(null), 4000);
+    } catch (err) {
+      setBackupError(err instanceof Error ? err.message : "Could not create backup file.");
+    } finally {
+      setExportingBackup(false);
+    }
+  };
+
+  const handleSelectBackupFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    setVerifyBackupError(null);
+    setVerifiedBackup(null);
+    if (!file) return;
+    try {
+      const text = await file.text();
+      setVerifyBackupFileText(text);
+      setVerifyBackupFileName(file.name);
+    } catch {
+      setVerifyBackupError("Could not read that file.");
+    }
+  };
+
+  const handleVerifyBackup = async (e: FormEvent) => {
+    e.preventDefault();
+    setVerifyBackupError(null);
+    setVerifiedBackup(null);
+    if (!verifyBackupFileText) {
+      setVerifyBackupError("Pick a .keeper backup file first.");
+      return;
+    }
+    if (!verifyBackupPass) {
+      setVerifyBackupError("Enter the backup passphrase.");
+      return;
+    }
+    setVerifyingBackup(true);
+    try {
+      const payload = await decryptKeeperBackup(verifyBackupFileText, verifyBackupPass);
+      setVerifiedBackup(payload);
+    } catch (err) {
+      setVerifyBackupError(
+        err instanceof Error ? err.message : "Wrong passphrase or damaged backup file.",
+      );
+    } finally {
+      setVerifyingBackup(false);
+    }
+  };
+
+  const handleWipeAndSignOut = async () => {
+    setWipingPhone(true);
+    try {
+      clearHouseholdSnapshot(profile.id);
+      setStoredPinHash(null);
+      onPinHashChange(null);
+      setBiometricsEnabled(false);
+      await onSignOut();
+    } finally {
+      setWipingPhone(false);
+    }
   };
 
   return (
@@ -666,6 +806,313 @@ export function AccountView({
           </div>
         )}
       </section>
+
+      {/* Phone Transfer & Theft Safety */}
+      {!isDemoMode && (
+        <section className="rounded-2xl border border-stone-900/[0.08] bg-white p-4 space-y-3.5">
+          <div>
+            <h3 className="text-base font-semibold text-[#1C1C1E]">Phone transfer &amp; theft safety</h3>
+            <p className="text-xs text-[#52525B] mt-0.5">
+              Protect your household if a phone is lost, stolen, or replaced
+            </p>
+          </div>
+
+          {/* Stolen-Phone Kill-Switch: Sign out all other devices */}
+          <div className="rounded-xl border border-stone-900/[0.08] bg-[#F6F5F2] p-3 space-y-2.5">
+            <div className="flex items-start justify-between gap-2.5">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5 text-rose-700" />
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-[#1C1C1E]">Lost or stolen phone?</div>
+                  <div className="text-[11px] text-[#52525B] leading-snug">
+                    Log out every other phone signed into your account while keeping this one active.
+                  </div>
+                </div>
+              </div>
+              {!confirmSignOutOthers && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmSignOutOthers(true);
+                    setOthersError(null);
+                  }}
+                  className="shrink-0 rounded-lg border border-rose-700/20 bg-white px-2.5 py-1 text-[11px] font-medium text-rose-700 hover:bg-rose-50 cursor-pointer"
+                >
+                  Sign out others
+                </button>
+              )}
+            </div>
+
+            {confirmSignOutOthers && (
+              <div className="rounded-lg border border-rose-700/20 bg-rose-50/70 p-2.5 space-y-2">
+                <p className="text-[11px] font-medium text-rose-900 leading-snug">
+                  This signs out Keeper on all other phones and browsers right away. This device
+                  stays signed in.
+                </p>
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmSignOutOthers(false)}
+                    className="rounded-lg border border-stone-900/10 bg-white px-2.5 py-1 text-[11px] font-medium text-[#52525B] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={signingOutOthers}
+                    onClick={() => void handleSignOutOthers()}
+                    className="rounded-lg bg-rose-700 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-rose-800 disabled:opacity-50 cursor-pointer"
+                  >
+                    {signingOutOthers ? "Signing out..." : "Confirm sign out"}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {othersSignedOutMsg && (
+              <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                <span>{othersSignedOutMsg}</span>
+              </div>
+            )}
+            {othersError && <p className="text-[11px] font-medium text-rose-700">{othersError}</p>}
+          </div>
+
+          {/* Guided Transfer to a New Phone */}
+          <div className="rounded-xl border border-stone-900/[0.08] bg-[#F6F5F2] overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setTransferOpen((prev) => !prev)}
+              aria-expanded={transferOpen}
+              className="flex w-full items-center justify-between gap-2 p-3 text-left transition-colors hover:bg-stone-200/40 cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Smartphone className="h-4 w-4 shrink-0 text-[#8F703F]" />
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-[#1C1C1E]">
+                    Switching to a new phone
+                  </div>
+                  <div className="text-[11px] text-[#52525B]">
+                    Check sync, save an encrypted backup, and wipe this old phone
+                  </div>
+                </div>
+              </div>
+              {transferOpen ? (
+                <ChevronUp className="h-4 w-4 shrink-0 text-[#8E8E93]" />
+              ) : (
+                <ChevronDown className="h-4 w-4 shrink-0 text-[#8E8E93]" />
+              )}
+            </button>
+
+            {transferOpen && (
+              <div className="border-t border-stone-900/[0.06] p-3 space-y-3.5 bg-white/70">
+                {/* Step 1: Cloud sync check */}
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-[#8E8E93]">
+                    1. Cloud sync check
+                  </div>
+                  {pendingSyncCount > 0 ? (
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-700/20 bg-amber-50/80 px-2.5 py-2">
+                      <span className="text-[11px] font-medium text-amber-900">
+                        {pendingSyncCount} offline{" "}
+                        {pendingSyncCount === 1 ? "entry needs" : "entries need"} to sync first.
+                      </span>
+                      {onSyncNow && (
+                        <button
+                          type="button"
+                          disabled={syncingTransfer}
+                          onClick={() => void handleSyncForTransfer()}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[#1C1C1E] px-2 py-1 text-[11px] font-medium text-white disabled:opacity-50 cursor-pointer"
+                        >
+                          <RefreshCw
+                            className={`h-3 w-3 ${syncingTransfer ? "animate-spin" : ""}`}
+                          />
+                          {syncingTransfer ? "Syncing..." : "Sync now"}
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        All records are saved in Supabase — signing in on your new phone restores
+                        everything automatically.
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Step 2: Optional Encrypted Backup (.keeper) */}
+                <div className="border-t border-stone-900/[0.06] pt-3 space-y-2">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-[#8E8E93]">
+                    2. Optional encrypted backup (.keeper)
+                  </div>
+                  <p className="text-[11px] text-[#52525B] leading-snug">
+                    Save a password-locked copy of your household records to Downloads or Google
+                    Drive for extra peace of mind.
+                  </p>
+                  <form onSubmit={(e) => void handleExportBackup(e)} className="space-y-2">
+                    <MaskedSecretInput
+                      placeholder="Backup passphrase (min. 6 characters)"
+                      minLength={6}
+                      value={backupPassphrase}
+                      onValueChange={setBackupPassphrase}
+                      icon={<Lock className="h-4 w-4" />}
+                      ariaLabel="Backup passphrase"
+                    />
+                    {backupError && (
+                      <p className="text-[11px] font-medium text-rose-700">{backupError}</p>
+                    )}
+                    {backupMsg && (
+                      <div className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-700">
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                        <span>{backupMsg}</span>
+                      </div>
+                    )}
+                    <SoftButton
+                      type="submit"
+                      variant="filled"
+                      disabled={exportingBackup || backupPassphrase.trim().length < 6}
+                      icon={<Download className="h-3.5 w-3.5" />}
+                      className="w-full !h-9 text-xs font-medium"
+                    >
+                      {exportingBackup ? "Encrypting..." : "Save encrypted backup"}
+                    </SoftButton>
+                  </form>
+
+                  {/* Verify an existing .keeper backup */}
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVerifyBackupOpen((v) => !v);
+                        setVerifyBackupError(null);
+                        setVerifiedBackup(null);
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[#52525B] hover:text-[#1C1C1E] cursor-pointer"
+                    >
+                      <FileCheck2 className="h-3.5 w-3.5" />
+                      <span>
+                        {verifyBackupOpen ? "Hide backup checker" : "Test a .keeper backup file"}
+                      </span>
+                    </button>
+
+                    {verifyBackupOpen && (
+                      <form
+                        onSubmit={(e) => void handleVerifyBackup(e)}
+                        className="mt-2 rounded-lg border border-stone-900/[0.08] bg-[#F6F5F2] p-2.5 space-y-2"
+                      >
+                        <input
+                          ref={backupFileInputRef}
+                          type="file"
+                          accept=".keeper,.json,application/json,application/octet-stream"
+                          onChange={(e) => void handleSelectBackupFile(e)}
+                          className="hidden"
+                        />
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-[11px] text-[#52525B]">
+                            {verifyBackupFileName ?? "No .keeper file selected"}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => backupFileInputRef.current?.click()}
+                            className="shrink-0 rounded-md border border-stone-900/10 bg-white px-2 py-1 text-[11px] font-medium text-[#1C1C1E] cursor-pointer"
+                          >
+                            Choose file
+                          </button>
+                        </div>
+                        <MaskedSecretInput
+                          placeholder="Enter backup passphrase"
+                          value={verifyBackupPass}
+                          onValueChange={setVerifyBackupPass}
+                          icon={<Lock className="h-4 w-4" />}
+                          ariaLabel="Verify backup passphrase"
+                        />
+                        {verifyBackupError && (
+                          <p className="text-[11px] font-medium text-rose-700">
+                            {verifyBackupError}
+                          </p>
+                        )}
+                        {verifiedBackup && (
+                          <div className="rounded-md border border-emerald-700/20 bg-emerald-50/80 p-2 text-[11px] text-emerald-900 space-y-0.5">
+                            <div className="font-semibold">
+                              Valid backup · {verifiedBackup.household.name}
+                            </div>
+                            <div>
+                              {verifiedBackup.transactions.length} entries ·{" "}
+                              {verifiedBackup.needs.length} needs · {verifiedBackup.bills.length}{" "}
+                              bills
+                            </div>
+                            <div className="text-[10px] text-emerald-800/80">
+                              Saved {new Date(verifiedBackup.exportedAt).toLocaleString()}
+                            </div>
+                          </div>
+                        )}
+                        <SoftButton
+                          type="submit"
+                          disabled={verifyingBackup || !verifyBackupFileText || !verifyBackupPass}
+                          className="w-full !h-8 text-[11px] font-medium"
+                        >
+                          {verifyingBackup ? "Checking..." : "Check backup"}
+                        </SoftButton>
+                      </form>
+                    )}
+                  </div>
+                </div>
+
+                {/* Step 3: Clean sign-out & wipe old phone */}
+                <div className="border-t border-stone-900/[0.06] pt-3 space-y-2">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-[#8E8E93]">
+                    3. Finish on this old phone
+                  </div>
+                  <p className="text-[11px] text-[#52525B] leading-snug">
+                    Once you are signed in on your new phone, sign out and clear Keeper&apos;s local
+                    cache and PIN from this phone.
+                  </p>
+                  {confirmWipeSignOut ? (
+                    <div className="rounded-lg border border-amber-700/20 bg-amber-50/80 p-2.5 space-y-2">
+                      <p className="text-[11px] font-medium text-amber-900">
+                        Clear local cache, remove this phone&apos;s PIN, and sign out now?
+                      </p>
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setConfirmWipeSignOut(false)}
+                          className="rounded-lg border border-stone-900/10 bg-white px-2.5 py-1 text-[11px] font-medium text-[#52525B] cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={wipingPhone}
+                          onClick={() => void handleWipeAndSignOut()}
+                          className="rounded-lg bg-[#1C1C1E] px-2.5 py-1 text-[11px] font-medium text-white disabled:opacity-50 cursor-pointer"
+                        >
+                          {wipingPhone ? "Clearing..." : "Wipe & sign out"}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={pendingSyncCount > 0}
+                      onClick={() => setConfirmWipeSignOut(true)}
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-stone-900/10 bg-white px-3 py-2 text-xs font-medium text-[#1C1C1E] hover:bg-stone-100 disabled:opacity-45 cursor-pointer"
+                    >
+                      <LogOut className="h-3.5 w-3.5" />
+                      <span>
+                        {pendingSyncCount > 0
+                          ? "Sync offline entries before wiping"
+                          : "Sign out & wipe this phone"}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
       <SupportAndAboutCard onSubmitFeedback={onSubmitFeedback} />
 
