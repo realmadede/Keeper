@@ -32,7 +32,14 @@ import { KpiCards } from "./components/KpiCards";
 import { LedgerView } from "./components/LedgerView";
 import { SoftButton } from "./components/LightControls";
 import { LoadingSkeleton } from "./components/LoadingSkeleton";
-import { getStoredPinHash, PinLockScreen } from "./components/PinLockScreen";
+import { MonthlyRecapCard } from "./components/MonthlyRecapCard";
+import {
+  getPinLockDelaySeconds,
+  getStoredPinHash,
+  PinLockScreen,
+  shouldLockAfterBackground,
+} from "./components/PinLockScreen";
+import { ReceiptViewerModal } from "./components/ReceiptViewerModal";
 import { StatementVerifyModal } from "./components/StatementVerifyModal";
 import { TransactionList } from "./components/TransactionList";
 import { UpdateAvailableScreen } from "./components/UpdateAvailableScreen";
@@ -47,6 +54,7 @@ const CategoryBreakdown = lazy(() =>
 );
 import { useKeeperStore, type TransactionInput } from "./hooks/useKeeperStore";
 import {
+  computeMonthlyRecap,
   computePeriodSummary,
   getBillDueStatus,
   getPeriodWindow,
@@ -214,30 +222,59 @@ export function App() {
     },
   );
   const lastUpdateCheckRef = useRef<number>(0);
+  const backgroundedAtRef = useRef<number | null>(null);
   const [pinHash, setPinHash] = useState<string | null>(() => getStoredPinHash());
   const [isLocked, setIsLocked] = useState<boolean>(() => Boolean(getStoredPinHash()));
+  const [viewingReceiptTx, setViewingReceiptTx] = useState<Transaction | null>(null);
 
-  // Re-lock app when returning from background if PIN lock is enabled
+  // Re-lock app according to configured Auto-Lock timer when returning from background
   useEffect(() => {
-    if (!Capacitor.isNativePlatform()) return;
-    const listener = CapApp.addListener("appStateChange", ({ isActive }) => {
-      if (!isActive && getStoredPinHash()) {
+    const handleInactive = () => {
+      if (!getStoredPinHash()) return;
+      backgroundedAtRef.current = Date.now();
+      if (getPinLockDelaySeconds() === 0) {
         setIsLocked(true);
       }
-      if (isActive && Date.now() - lastUpdateCheckRef.current > UPDATE_CHECK_INTERVAL_MS) {
-        lastUpdateCheckRef.current = Date.now();
-        void checkLatestRelease()
-          .then((info) => {
-            if (info.hasUpdate && !isUpdateDismissed(info.latestVersion)) {
-              setSoftUpdate(info);
-            }
-          })
-          .catch(() => {});
-      }
-    });
-    return () => {
-      void listener.then((handle) => handle.remove());
     };
+    const handleActive = () => {
+      if (getStoredPinHash()) {
+        const delay = getPinLockDelaySeconds();
+        if (shouldLockAfterBackground(backgroundedAtRef.current, Date.now(), delay)) {
+          setIsLocked(true);
+        }
+      }
+      backgroundedAtRef.current = null;
+    };
+
+    if (Capacitor.isNativePlatform()) {
+      const listener = CapApp.addListener("appStateChange", ({ isActive }) => {
+        if (!isActive) {
+          handleInactive();
+        } else {
+          handleActive();
+          if (Date.now() - lastUpdateCheckRef.current > UPDATE_CHECK_INTERVAL_MS) {
+            lastUpdateCheckRef.current = Date.now();
+            void checkLatestRelease()
+              .then((info) => {
+                if (info.hasUpdate && !isUpdateDismissed(info.latestVersion)) {
+                  setSoftUpdate(info);
+                }
+              })
+              .catch(() => {});
+          }
+        }
+      });
+      return () => {
+        void listener.then((handle) => handle.remove());
+      };
+    }
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") handleInactive();
+      else if (document.visibilityState === "visible") handleActive();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
   }, []);
 
   // Automatic launch update check on native Android (deferred so it never competes with first paint)
@@ -1343,8 +1380,14 @@ export function App() {
                 newTransactionIds={newTransactionIds}
                 onEdit={handleOpenEdit}
                 onDelete={handleDeleteTransaction}
+                onViewReceipt={setViewingReceiptTx}
                 maxItems={5}
                 onViewAll={() => handleSelectTab("ledger")}
+              />
+
+              <MonthlyRecapCard
+                recap={computeMonthlyRecap(store.transactions)}
+                onDownloadMonthlyPdf={handleExportLedgerPdf}
               />
             </div>
 
@@ -1365,6 +1408,7 @@ export function App() {
                   newTransactionIds={newTransactionIds}
                   onEdit={handleOpenEdit}
                   onDelete={handleDeleteTransaction}
+                  onViewReceipt={setViewingReceiptTx}
                   onExportPdf={handleExportLedgerPdf}
                   onOpenVerifyPdf={() => {
                     setVerifyInitialCode(null);
@@ -1485,6 +1529,7 @@ export function App() {
                   transactions={store.transactions}
                   bills={store.bills}
                   needs={store.needs}
+                  activityLogs={store.activityLogs}
                   isDemoMode={store.isDemoMode}
                   realtimeConnected={store.realtimeConnected}
                   onRenameHousehold={store.renameHousehold}
@@ -1551,6 +1596,16 @@ export function App() {
                     );
                     return { filename, savedToDownloads: delivery.savedToDownloads };
                   }}
+                  onRestoreBackup={async (payload) => {
+                    const res = await store.restoreFromKeeperBackup(payload);
+                    const total = res.restoredTransactions + res.restoredNeeds + res.restoredBills;
+                    showToast(
+                      total > 0
+                        ? `Restored ${total} missing ${total === 1 ? "record" : "records"}`
+                        : "Backup already matches household",
+                    );
+                    return res;
+                  }}
                   onSubmitFeedback={store.submitAppFeedback}
                   onPinHashChange={setPinHash}
                   onOpenUpdate={(info) => setSoftUpdate(info)}
@@ -1588,12 +1643,20 @@ export function App() {
         open={modalOpen}
         initialType={modalInitialType}
         prefillDraft={prefillDraft}
+        householdId={store.household.id}
+        isDemoMode={store.isDemoMode}
         members={store.members}
         currentUserId={store.profile.id}
         editingTransaction={editingTx}
         onClose={handleCloseModal}
         onSubmit={handleAddTransaction}
         onUpdate={handleUpdateTransaction}
+      />
+
+      {/* Full-Screen Receipt / Payment Proof Viewer */}
+      <ReceiptViewerModal
+        transaction={viewingReceiptTx}
+        onClose={() => setViewingReceiptTx(null)}
       />
 
       {/* Statement QR / ID Authenticity Verifier */}

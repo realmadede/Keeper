@@ -1,5 +1,9 @@
 - The app opens faster and no longer freezes.
-- Log out a lost or stolen phone from Account, and save a locked backup when switching phones.
+- Attach receipt photos or mobile-money screenshots to any entry.
+- See who edited or deleted records in the new Household Activity Log.
+- Choose when the PIN lock turns on (immediately, 1 min, or 5 min).
+- View a monthly spending recap with a one-tap monthly PDF download.
+- Log out a lost or stolen phone from Account, and save or restore locked backups.
 - Cleaner, easier-to-tap PIN lock screen with shake feedback on wrong PIN.
 - Download your house records as a PDF with the Keeper logo and QR code.
 - Scan a PDF QR code or screenshot right inside Keeper to check it is real.

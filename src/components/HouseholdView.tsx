@@ -3,7 +3,9 @@ import {
   ArrowRight,
   Check,
   ChevronDown,
+  ChevronUp,
   Copy,
+  History,
   Link2,
   Pencil,
   QrCode,
@@ -21,6 +23,7 @@ import { formatTZS, getInitials } from "../lib/format";
 import { generateQrMatrix } from "../lib/qr";
 import type {
   Household,
+  HouseholdActivityLog,
   HouseholdMember,
   HouseholdNeed,
   Profile,
@@ -36,6 +39,7 @@ interface HouseholdViewProps {
   transactions: Transaction[];
   bills: RecurringBill[];
   needs: HouseholdNeed[];
+  activityLogs?: HouseholdActivityLog[];
   isDemoMode: boolean;
   realtimeConnected: boolean;
   onRenameHousehold: (newName: string) => Promise<void>;
@@ -57,6 +61,7 @@ export function HouseholdView({
   transactions,
   bills,
   needs,
+  activityLogs = [],
   isDemoMode,
   realtimeConnected,
   onRenameHousehold,
@@ -136,6 +141,7 @@ export function HouseholdView({
   // Admin: Member removal / promotion confirmation
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [busyMemberId, setBusyMemberId] = useState<string | null>(null);
+  const [activityLogOpen, setActivityLogOpen] = useState(false);
 
   useEffect(() => {
     setHouseNameInput(household.name);
@@ -693,6 +699,68 @@ export function HouseholdView({
             );
           })}
         </div>
+      </section>
+
+      {/* Household Activity Log (Who Changed What) */}
+      <section className="rounded-2xl border border-stone-900/[0.08] bg-white overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setActivityLogOpen((v) => !v)}
+          aria-expanded={activityLogOpen}
+          className="flex w-full items-center justify-between gap-2 px-4 py-3.5 text-left transition-colors hover:bg-[#F6F5F2]/70 cursor-pointer"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <History className="h-4 w-4 shrink-0 text-[#8F703F]" />
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-[#1C1C1E]">Activity log</div>
+              <div className="text-xs text-[#52525B]">
+                See edits, deletions, budget updates &amp; member changes
+              </div>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {activityLogs.length > 0 && (
+              <span className="rounded-md bg-stone-100 px-1.5 py-0.5 font-mono text-[11px] text-[#52525B]">
+                {activityLogs.length}
+              </span>
+            )}
+            {activityLogOpen ? (
+              <ChevronUp className="h-4 w-4 text-[#8E8E93]" />
+            ) : (
+              <ChevronDown className="h-4 w-4 text-[#8E8E93]" />
+            )}
+          </div>
+        </button>
+
+        {activityLogOpen && (
+          <div className="border-t border-stone-900/[0.06] px-4 py-3">
+            {activityLogs.length === 0 ? (
+              <p className="py-3 text-center text-xs text-[#8E8E93]">
+                No edits or changes recorded yet. Updates to entries, budgets, bills, and members
+                will appear here automatically.
+              </p>
+            ) : (
+              <div className="divide-y divide-stone-900/[0.06] max-h-72 overflow-y-auto no-scrollbar">
+                {activityLogs.slice(0, 40).map((log) => (
+                  <div key={log.id} className="py-2.5 first:pt-0 last:pb-0 space-y-0.5">
+                    <div className="text-xs font-medium text-[#1C1C1E] leading-snug">
+                      {log.summary}
+                    </div>
+                    <div className="text-[11px] text-[#8E8E93]">
+                      {log.actor_name} ·{" "}
+                      {new Date(log.created_at).toLocaleString("en-US", {
+                        month: "short",
+                        day: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </section>
     </div>
   );

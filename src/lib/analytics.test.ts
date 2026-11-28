@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   computeMemberTotals,
+  computeMonthlyRecap,
   computePeriodSummary,
   computeWeeklySummary,
   computeWhoOwesWhom,
@@ -8,6 +9,7 @@ import {
   getWeekWindow,
   resolveWeekStartDay,
 } from "./analytics";
+import { shouldLockAfterBackground } from "../components/PinLockScreen";
 import { formatCompactTZS, formatTZS } from "./format";
 import type { HouseholdMember, HouseholdNeed, RecurringBill, Transaction } from "../types";
 
@@ -539,5 +541,74 @@ describe("computeWhoOwesWhom", () => {
     expect(transfers[0].to.user_id).toBe("u1");
     expect(transfers[0].amount).toBe(20000); // 30k - 10k net
     expect(transfers[0].itemCount).toBe(2);
+  });
+
+  it("computes monthly recap spending comparison and top category delta", () => {
+    const monthlyTxns: Transaction[] = [
+      {
+        id: "oct-1",
+        household_id: "h1",
+        recorded_by: "u1",
+        type: "expense",
+        amount: 100000,
+        category: "food",
+        description: "Oct groceries",
+        transaction_date: "2026-10-15",
+        created_at: "2026-10-15T10:00:00Z",
+      },
+      {
+        id: "nov-pool",
+        household_id: "h1",
+        recorded_by: "u1",
+        paid_by: "u1",
+        type: "contribution",
+        amount: 120000,
+        category: "contribution",
+        description: "Nov pool",
+        transaction_date: "2026-11-05",
+        created_at: "2026-11-05T09:00:00Z",
+      },
+      {
+        id: "nov-food",
+        household_id: "h1",
+        recorded_by: "u1",
+        type: "expense",
+        amount: 80000,
+        category: "food",
+        description: "Nov groceries",
+        transaction_date: "2026-11-12",
+        created_at: "2026-11-12T10:00:00Z",
+      },
+      {
+        id: "nov-power",
+        household_id: "h1",
+        recorded_by: "u2",
+        type: "expense",
+        amount: 10000,
+        category: "electricity_water",
+        description: "LUKU",
+        transaction_date: "2026-11-18",
+        created_at: "2026-11-18T11:00:00Z",
+      },
+    ];
+    const recap = computeMonthlyRecap(monthlyTxns, new Date(2026, 10, 28));
+    expect(recap.monthKey).toBe("2026-11");
+    expect(recap.totalPooled).toBe(120000);
+    expect(recap.totalSpent).toBe(90000);
+    expect(recap.prevSpent).toBe(100000);
+    expect(recap.spentDeltaPercent).toBe(-10);
+    expect(recap.topCategory?.id).toBe("food");
+    expect(recap.topCategory?.deltaPercent).toBe(-20);
+    expect(recap.monthTransactions).toHaveLength(3);
+  });
+
+  it("evaluates PIN auto-lock timer thresholds accurately", () => {
+    const start = 1_700_000_000_000;
+    expect(shouldLockAfterBackground(start, start + 1_000, 0)).toBe(true);
+    expect(shouldLockAfterBackground(start, start + 30_000, 60)).toBe(false);
+    expect(shouldLockAfterBackground(start, start + 60_000, 60)).toBe(true);
+    expect(shouldLockAfterBackground(start, start + 180_000, 300)).toBe(false);
+    expect(shouldLockAfterBackground(start, start + 300_000, 300)).toBe(true);
+    expect(shouldLockAfterBackground(null, start + 300_000, 60)).toBe(false);
   });
 });
