@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { Camera, Check, FileText, Receipt, Trash2, X } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { Check, FileText, X } from "lucide-react";
 import type { TransactionInput } from "../hooks/useKeeperStore";
 import { formatTZS, getInitials, toISODate } from "../lib/format";
-import { uploadReceiptImage } from "../lib/receipts";
 import {
   EXPENSE_CATEGORIES,
   type ExpenseCategoryId,
@@ -27,8 +26,6 @@ interface AddTransactionModalProps {
   open: boolean;
   initialType?: TransactionType;
   prefillDraft?: TransactionPrefill | null;
-  householdId: string;
-  isDemoMode?: boolean;
   members: HouseholdMember[];
   currentUserId: string;
   editingTransaction?: Transaction | null;
@@ -47,8 +44,6 @@ export function AddTransactionModal({
   open,
   initialType = "expense",
   prefillDraft,
-  householdId,
-  isDemoMode = false,
   members,
   currentUserId,
   editingTransaction,
@@ -63,11 +58,6 @@ export function AddTransactionModal({
   const [paidOutOfPocket, setPaidOutOfPocket] = useState(false);
   const [description, setDescription] = useState("");
   const [date, setDate] = useState(() => toISODate(new Date()));
-  const [receiptFile, setReceiptFile] = useState<File | null>(null);
-  const [receiptPreviewUrl, setReceiptPreviewUrl] = useState<string | null>(null);
-  const [existingReceiptPath, setExistingReceiptPath] = useState<string | null>(null);
-  const [receiptRemoved, setReceiptRemoved] = useState(false);
-  const receiptInputRef = useRef<HTMLInputElement | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -88,12 +78,6 @@ export function AddTransactionModal({
     if (!open) return;
     setFormError(null);
     setPaidOutOfPocket(false);
-    setReceiptFile(null);
-    setReceiptRemoved(false);
-    setReceiptPreviewUrl((prev) => {
-      if (prev && prev.startsWith("blob:")) URL.revokeObjectURL(prev);
-      return null;
-    });
     if (editingTransaction) {
       setType(editingTransaction.type);
       setAmount(String(editingTransaction.amount));
@@ -103,7 +87,6 @@ export function AddTransactionModal({
       setPaidBy(editingTransaction.paid_by || editingTransaction.recorded_by);
       setDescription(editingTransaction.description);
       setDate(editingTransaction.transaction_date);
-      setExistingReceiptPath(editingTransaction.receipt_path ?? null);
     } else if (prefillDraft) {
       setType(prefillDraft.type);
       setAmount(prefillDraft.amount ? String(prefillDraft.amount) : "");
@@ -111,7 +94,6 @@ export function AddTransactionModal({
       setPaidBy(currentUserId);
       setDescription(prefillDraft.description ?? "");
       setDate(toISODate(new Date()));
-      setExistingReceiptPath(null);
     } else {
       setType(initialType);
       setAmount("");
@@ -119,36 +101,10 @@ export function AddTransactionModal({
       setPaidBy(currentUserId);
       setDescription("");
       setDate(toISODate(new Date()));
-      setExistingReceiptPath(null);
     }
   }, [currentUserId, editingTransaction, initialType, open, prefillDraft]);
 
-  useEffect(() => {
-    return () => {
-      if (receiptPreviewUrl && receiptPreviewUrl.startsWith("blob:")) {
-        URL.revokeObjectURL(receiptPreviewUrl);
-      }
-    };
-  }, [receiptPreviewUrl]);
-
   if (!open) return null;
-
-  const handleReceiptPick = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      setFormError("Please select a photo or screenshot for the receipt.");
-      return;
-    }
-    setFormError(null);
-    setReceiptFile(file);
-    setReceiptRemoved(false);
-    setReceiptPreviewUrl((prev) => {
-      if (prev && prev.startsWith("blob:")) URL.revokeObjectURL(prev);
-      return URL.createObjectURL(file);
-    });
-  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -164,25 +120,17 @@ export function AddTransactionModal({
         ? "Weekly household contribution"
         : EXPENSE_CATEGORIES.find((c) => c.id === category)?.label ?? "Household purchase");
 
+    const payload: TransactionInput = {
+      type,
+      amount: numericAmount,
+      category: type === "contribution" ? "contribution" : category,
+      description: cleanDesc,
+      transaction_date: date,
+      paid_by: type === "contribution" ? paidBy : currentUserId,
+    };
+
     setSubmitting(true);
     try {
-      let resolvedReceiptPath: string | null | undefined = undefined;
-      if (receiptFile) {
-        resolvedReceiptPath = await uploadReceiptImage(householdId, receiptFile, isDemoMode);
-      } else if (receiptRemoved) {
-        resolvedReceiptPath = null;
-      }
-
-      const payload: TransactionInput = {
-        type,
-        amount: numericAmount,
-        category: type === "contribution" ? "contribution" : category,
-        description: cleanDesc,
-        transaction_date: date,
-        paid_by: type === "contribution" ? paidBy : currentUserId,
-        ...(resolvedReceiptPath !== undefined ? { receipt_path: resolvedReceiptPath } : {}),
-      };
-
       if (editingTransaction && onUpdate) {
         await onUpdate(editingTransaction.id, payload);
       } else {
@@ -401,84 +349,6 @@ export function AddTransactionModal({
           <div>
             <label className="block text-xs font-medium text-[#52525B] mb-1.5">Date</label>
             <IosDatePicker value={date} onChange={setDate} />
-          </div>
-
-          {/* Optional Receipt / Payment Proof Photo */}
-          <div>
-            <label className="block text-xs font-medium text-[#52525B] mb-1.5">
-              Receipt or payment proof (optional)
-            </label>
-            <input
-              ref={receiptInputRef}
-              type="file"
-              accept="image/*"
-              onChange={handleReceiptPick}
-              className="hidden"
-            />
-            {receiptPreviewUrl ? (
-              <div className="flex items-center justify-between gap-2.5 rounded-xl border border-stone-900/10 bg-[#F6F5F2] p-2">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <img
-                    src={receiptPreviewUrl}
-                    alt="Receipt preview"
-                    className="h-11 w-11 shrink-0 rounded-lg object-cover border border-stone-900/10"
-                  />
-                  <div className="min-w-0">
-                    <div className="truncate text-xs font-medium text-[#1C1C1E]">
-                      {receiptFile?.name ?? "Receipt attached"}
-                    </div>
-                    <div className="text-[11px] text-[#52525B]">Ready to save with entry</div>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setReceiptFile(null);
-                    setReceiptPreviewUrl((prev) => {
-                      if (prev && prev.startsWith("blob:")) URL.revokeObjectURL(prev);
-                      return null;
-                    });
-                    if (existingReceiptPath) setReceiptRemoved(true);
-                  }}
-                  aria-label="Remove receipt photo"
-                  className="rounded-lg p-1.5 text-rose-700 hover:bg-rose-50 cursor-pointer"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
-            ) : existingReceiptPath && !receiptRemoved ? (
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-stone-900/10 bg-[#F6F5F2] px-3 py-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1C1C1E]">
-                  <Receipt className="h-3.5 w-3.5 text-[#8F703F]" />
-                  Receipt photo attached
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => receiptInputRef.current?.click()}
-                    className="rounded-lg border border-stone-900/10 bg-white px-2 py-1 text-[11px] font-medium text-[#1C1C1E] cursor-pointer"
-                  >
-                    Replace
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setReceiptRemoved(true)}
-                    className="rounded-lg border border-rose-700/20 bg-white px-2 py-1 text-[11px] font-medium text-rose-700 cursor-pointer"
-                  >
-                    Remove
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => receiptInputRef.current?.click()}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-stone-900/15 bg-[#F6F5F2]/70 px-3 py-2.5 text-xs font-medium text-[#52525B] hover:border-stone-900/30 hover:text-[#1C1C1E] transition-colors cursor-pointer"
-              >
-                <Camera className="h-4 w-4 text-[#8F703F]" />
-                <span>Attach receipt photo or mobile-money screenshot</span>
-              </button>
-            )}
           </div>
 
           {formError && (

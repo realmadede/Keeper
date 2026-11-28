@@ -21,9 +21,17 @@ import {
   ShieldAlert,
   Smartphone,
   Trash2,
+  Type,
   User,
 } from "lucide-react";
 import { decryptKeeperBackup, type KeeperBackupPayload } from "../lib/backup";
+import {
+  FONT_SCALE_OPTIONS,
+  getFontScaleOption,
+  getFontScalePreset,
+  setFontScalePreset,
+  type FontScalePreset,
+} from "../lib/fontScale";
 import {
   checkBiometricAvailable,
   isBiometricsEnabled,
@@ -181,6 +189,13 @@ export function AccountView({
   const [restoringBackup, setRestoringBackup] = useState(false);
   const [restoreMsg, setRestoreMsg] = useState<string | null>(null);
   const [restoreError, setRestoreError] = useState<string | null>(null);
+
+  // Display text size engine (live preview before apply)
+  const [appliedFontScale, setAppliedFontScale] = useState<FontScalePreset>(() =>
+    getFontScalePreset(),
+  );
+  const [draftFontScale, setDraftFontScale] = useState<FontScalePreset>(() => getFontScalePreset());
+  const [fontScaleSavedMsg, setFontScaleSavedMsg] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -665,6 +680,171 @@ export function AccountView({
         )}
 
       </section>
+
+      {/* Text Size & Readability Engine with Live Preview */}
+      {(() => {
+        const draftOpt = getFontScaleOption(draftFontScale);
+        const draftIndex = FONT_SCALE_OPTIONS.findIndex((o) => o.id === draftFontScale);
+        const hasPendingChange = draftFontScale !== appliedFontScale;
+        const px = (base: number) => `${(base * draftOpt.scale).toFixed(1)}px`;
+
+        const handleApplyFontScale = () => {
+          const applied = setFontScalePreset(draftFontScale);
+          setAppliedFontScale(applied.id);
+          setFontScaleSavedMsg(`Text size set to ${applied.label} (${applied.percentLabel})`);
+          setTimeout(() => setFontScaleSavedMsg(null), 2600);
+        };
+
+        const handleResetFontScale = () => {
+          const applied = setFontScalePreset("normal");
+          setAppliedFontScale(applied.id);
+          setDraftFontScale(applied.id);
+          setFontScaleSavedMsg("Text size reset to Normal (100%)");
+          setTimeout(() => setFontScaleSavedMsg(null), 2600);
+        };
+
+        return (
+          <section className="rounded-2xl border border-stone-900/[0.08] bg-white p-4 space-y-3.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <Type className="h-4 w-4 shrink-0 mt-0.5 text-[#8F703F]" />
+                <div className="min-w-0">
+                  <h3 className="text-base font-semibold text-[#1C1C1E]">Text size</h3>
+                  <p className="text-xs text-[#52525B] mt-0.5">
+                    Adjust how big words and numbers look across Keeper
+                  </p>
+                </div>
+              </div>
+              <span className="shrink-0 rounded-md bg-[#F6F5F2] px-2 py-0.5 font-mono text-[11px] font-medium text-[#52525B]">
+                {draftOpt.percentLabel}
+              </span>
+            </div>
+
+            {/* Live Preview of How Keeper Will Look After Applying */}
+            <div className="rounded-xl border border-stone-900/[0.08] bg-[#F6F5F2] p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-semibold uppercase tracking-wide text-[#8E8E93]">
+                  Preview after apply
+                </span>
+                <span className="text-[11px] font-medium text-[#8F703F]">
+                  {draftOpt.label} · {draftOpt.hint}
+                </span>
+              </div>
+
+              <div className="rounded-xl border border-stone-900/[0.07] bg-white p-3 space-y-2.5">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span style={{ fontSize: px(12) }} className="text-[#52525B] leading-tight">
+                    Weekly remaining
+                  </span>
+                  <span
+                    style={{ fontSize: px(18) }}
+                    className="font-semibold text-[#1C1C1E] tabular-nums leading-tight"
+                  >
+                    TZS 45,000
+                  </span>
+                </div>
+                <div className="border-t border-stone-900/[0.06] pt-2 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div
+                      style={{ fontSize: px(14) }}
+                      className="font-medium text-[#1C1C1E] truncate leading-snug"
+                    >
+                      Food &amp; Groceries
+                    </div>
+                    <div
+                      style={{ fontSize: px(12) }}
+                      className="text-[#8E8E93] truncate leading-snug"
+                    >
+                      Rice, tomatoes &amp; cooking oil · Today
+                    </div>
+                  </div>
+                  <span
+                    style={{ fontSize: px(14) }}
+                    className="shrink-0 font-semibold text-[#1C1C1E] tabular-nums"
+                  >
+                    -TZS 12,000
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Tactile Range Slider + 4 Preset Buttons */}
+            <div className="space-y-2.5">
+              <div className="flex items-center gap-3 px-0.5">
+                <span className="text-xs font-semibold text-[#8E8E93]">A</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={FONT_SCALE_OPTIONS.length - 1}
+                  step={1}
+                  value={draftIndex >= 0 ? draftIndex : 1}
+                  aria-label="Choose Keeper text size"
+                  onChange={(e) => {
+                    const next = FONT_SCALE_OPTIONS[Number(e.target.value)];
+                    if (next) {
+                      setDraftFontScale(next.id);
+                      setFontScaleSavedMsg(null);
+                    }
+                  }}
+                  className="h-1.5 flex-1 cursor-pointer accent-[#1C1C1E]"
+                />
+                <span className="text-lg font-semibold text-[#1C1C1E]">A</span>
+              </div>
+
+              <div className="grid grid-cols-4 gap-1.5">
+                {FONT_SCALE_OPTIONS.map((opt) => {
+                  const selected = draftFontScale === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setDraftFontScale(opt.id);
+                        setFontScaleSavedMsg(null);
+                      }}
+                      className={`rounded-xl py-2 px-1 text-center text-xs font-medium transition-colors cursor-pointer ${
+                        selected
+                          ? "bg-[#1C1C1E] text-white"
+                          : "border border-stone-900/10 bg-[#F6F5F2] text-[#52525B] hover:text-[#1C1C1E]"
+                      }`}
+                    >
+                      {opt.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {fontScaleSavedMsg && (
+              <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                <span>{fontScaleSavedMsg}</span>
+              </div>
+            )}
+
+            <div className="flex items-center gap-2">
+              <SoftButton
+                type="button"
+                variant="filled"
+                disabled={!hasPendingChange}
+                onClick={handleApplyFontScale}
+                className="flex-1 !h-9 text-xs font-medium"
+              >
+                {hasPendingChange ? `Apply ${draftOpt.label} text` : `Using ${draftOpt.label} text`}
+              </SoftButton>
+              {appliedFontScale !== "normal" && (
+                <button
+                  type="button"
+                  onClick={handleResetFontScale}
+                  className="shrink-0 rounded-xl border border-stone-900/10 bg-[#F6F5F2] px-3 h-9 text-xs font-medium text-[#52525B] hover:text-[#1C1C1E] cursor-pointer"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Optional Security & Notifications */}
       <section className="rounded-2xl border border-stone-900/[0.08] bg-white p-4 space-y-3.5">

@@ -4,7 +4,6 @@ import type { KeeperBackupPayload } from "../lib/backup";
 import { createDemoSeed } from "../lib/demoData";
 import { formatTZS, toISODate } from "../lib/format";
 import { notifyHouseholdChange } from "../lib/notifications";
-import { deleteReceiptImage } from "../lib/receipts";
 import {
   clearLastUserId,
   enqueueOfflineItem,
@@ -73,7 +72,6 @@ export interface TransactionInput {
   description: string;
   transaction_date: string;
   paid_by?: string;
-  receipt_path?: string | null;
 }
 
 export interface KeeperStore {
@@ -574,7 +572,6 @@ export function useKeeperStore(): KeeperStore {
               transaction_date: String(row.transaction_date),
               created_at: String(row.created_at),
               updated_at: row.updated_at ? String(row.updated_at) : null,
-              receipt_path: typeof row.receipt_path === "string" ? row.receipt_path : null,
               recorder: (rec as Profile | undefined) ?? profileMap.get(recordedById),
               payer: (pay as Profile | undefined) ?? (paidById ? profileMap.get(paidById) : undefined),
             };
@@ -1611,7 +1608,6 @@ export function useKeeperStore(): KeeperStore {
           transaction_date: input.transaction_date,
           created_at: new Date().toISOString(),
           updated_at: null,
-          receipt_path: input.receipt_path ?? null,
           recorder: profile,
           payer: payerProfile,
         };
@@ -1676,7 +1672,7 @@ export function useKeeperStore(): KeeperStore {
       }
 
       try {
-        const insertPayload: Record<string, unknown> = {
+        let { error: err } = await supabase.from("transactions").insert({
           household_id: household.id,
           recorded_by: profile.id,
           paid_by: paidById,
@@ -1685,25 +1681,18 @@ export function useKeeperStore(): KeeperStore {
           category: targetCategory,
           description: input.description.trim(),
           transaction_date: input.transaction_date,
-        };
-        if (input.receipt_path) {
-          insertPayload.receipt_path = input.receipt_path;
-        }
-        let { error: err } = await supabase.from("transactions").insert(insertPayload);
+        });
         if (err && targetCategory === "wifi_internet" && !isLikelyNetworkError(err)) {
-          const retryPayload = { ...insertPayload, category: "security_internet" };
-          const retry = await supabase.from("transactions").insert(retryPayload);
-          err = retry.error;
-        }
-        if (
-          err &&
-          input.receipt_path &&
-          !isLikelyNetworkError(err) &&
-          err.message.toLowerCase().includes("receipt_path")
-        ) {
-          const fallbackPayload = { ...insertPayload };
-          delete fallbackPayload.receipt_path;
-          const retry = await supabase.from("transactions").insert(fallbackPayload);
+          const retry = await supabase.from("transactions").insert({
+            household_id: household.id,
+            recorded_by: profile.id,
+            paid_by: paidById,
+            type: input.type,
+            amount: Math.round(input.amount),
+            category: "security_internet",
+            description: input.description.trim(),
+            transaction_date: input.transaction_date,
+          });
           err = retry.error;
         }
         if (err) {
@@ -1736,8 +1725,6 @@ export function useKeeperStore(): KeeperStore {
       const existingTx = transactions.find((tx) => tx.id === id) ?? null;
       const nextAmount = Math.round(input.amount);
       const nextDesc = input.description.trim().slice(0, 200);
-      const nextReceiptPath =
-        input.receipt_path !== undefined ? input.receipt_path : existingTx?.receipt_path ?? null;
 
       if (isDemoMode) {
         const payerProfile = members.find((m) => m.user_id === paidById)?.profile ?? profile;
@@ -1753,7 +1740,6 @@ export function useKeeperStore(): KeeperStore {
                     description: nextDesc,
                     transaction_date: input.transaction_date,
                     paid_by: paidById,
-                    receipt_path: nextReceiptPath,
                     payer: payerProfile,
                     updated_at: nowIso,
                   }
@@ -1775,38 +1761,20 @@ export function useKeeperStore(): KeeperStore {
 
       if (!supabase) return;
       markLocalWrite(id);
-      const updatePayload: Record<string, unknown> = {
-        type: input.type,
-        amount: nextAmount,
-        category: input.type === "contribution" ? "contribution" : input.category,
-        description: nextDesc,
-        transaction_date: input.transaction_date,
-        paid_by: paidById,
-      };
-      if (input.receipt_path !== undefined) {
-        updatePayload.receipt_path = input.receipt_path;
-      }
-      let { error: err } = await supabase.from("transactions").update(updatePayload).eq("id", id);
-      if (
-        err &&
-        input.receipt_path !== undefined &&
-        err.message.toLowerCase().includes("receipt_path")
-      ) {
-        const fallbackUpdate = { ...updatePayload };
-        delete fallbackUpdate.receipt_path;
-        const retry = await supabase.from("transactions").update(fallbackUpdate).eq("id", id);
-        err = retry.error;
-      }
+      const { error: err } = await supabase
+        .from("transactions")
+        .update({
+          type: input.type,
+          amount: nextAmount,
+          category: input.type === "contribution" ? "contribution" : input.category,
+          description: nextDesc,
+          transaction_date: input.transaction_date,
+          paid_by: paidById,
+        })
+        .eq("id", id);
       if (err) {
         setError(err.message);
         throw err;
-      }
-      if (
-        existingTx?.receipt_path &&
-        input.receipt_path !== undefined &&
-        existingTx.receipt_path !== input.receipt_path
-      ) {
-        void deleteReceiptImage(existingTx.receipt_path);
       }
       const changeSummary =
         existingTx && existingTx.amount !== nextAmount
@@ -1838,9 +1806,6 @@ export function useKeeperStore(): KeeperStore {
       if (err) {
         setError(err.message);
         throw err;
-      }
-      if (existingTx?.receipt_path) {
-        void deleteReceiptImage(existingTx.receipt_path);
       }
       if (existingTx) {
         void recordActivityLog(
