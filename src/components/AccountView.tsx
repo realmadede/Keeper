@@ -771,7 +771,7 @@ export function AccountView({
               </div>
             </div>
 
-            {/* Tactile Range Slider + 4 Preset Buttons */}
+            {/* Tactile Range Slider + 3 Preset Buttons */}
             <div className="space-y-2.5">
               <div className="flex items-center gap-3 px-0.5">
                 <span className="text-xs font-semibold text-[#8E8E93]">A</span>
@@ -794,7 +794,7 @@ export function AccountView({
                 <span className="text-lg font-semibold text-[#1C1C1E]">A</span>
               </div>
 
-              <div className="grid grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-3 gap-1.5">
                 {FONT_SCALE_OPTIONS.map((opt) => {
                   const selected = draftFontScale === opt.id;
                   return (

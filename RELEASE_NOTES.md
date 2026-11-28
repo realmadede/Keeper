@@ -1,5 +1,5 @@
 - The app opens faster and no longer freezes.
-- Change Keeper text size (Small, Normal, Large, Extra large) with a live preview in Account.
+- Change Keeper text size (Small, Normal, or Large) with a live preview in Account.
 - See who edited or deleted records in the new Household Activity Log.
 - Choose when the PIN lock turns on (immediately, 1 min, or 5 min).
 - View a monthly spending recap with a one-tap monthly PDF download.

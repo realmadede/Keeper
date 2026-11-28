@@ -33,10 +33,12 @@ describe("fontScale engine", () => {
     });
   });
 
-  it("defaults to normal (100%) when nothing is saved or storage has invalid value", () => {
+  it("defaults to normal (100%) on missing/invalid values and maps legacy extra_large to large", () => {
     expect(getFontScalePreset()).toBe("normal");
     localStorage.setItem("keeper_font_scale_v1", "giant");
     expect(getFontScalePreset()).toBe("normal");
+    localStorage.setItem("keeper_font_scale_v1", "extra_large");
+    expect(getFontScalePreset()).toBe("large");
   });
 
   it("persists and resolves each preset scale accurately", () => {
@@ -48,10 +50,10 @@ describe("fontScale engine", () => {
     }
   });
 
-  it("exposes strictly increasing scale values from small to extra_large", () => {
-    const scales = FONT_SCALE_OPTIONS.map((o) => o.scale);
-    expect(scales).toEqual([0.9, 1, 1.125, 1.25]);
-    expect(getFontScaleOption("extra_large").percentLabel).toBe("125%");
-    expect(applyFontScale("large").scale).toBe(1.125);
+  it("exposes strictly 3 safe presets (small, normal, large)", () => {
+    expect(FONT_SCALE_OPTIONS.map((o) => o.id)).toEqual(["small", "normal", "large"]);
+    expect(FONT_SCALE_OPTIONS.map((o) => o.scale)).toEqual([0.92, 1, 1.1]);
+    expect(getFontScaleOption("large").percentLabel).toBe("110%");
+    expect(applyFontScale("large").scale).toBe(1.1);
   });
 });
