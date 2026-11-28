@@ -52,6 +52,13 @@
   --lg-drop: rgba(28, 28, 30, 0.05);
 }
 
+.keeper-pin-screen {
+  --lg-glass: rgba(255, 255, 255, 0.86);
+  --lg-edge: rgba(28, 28, 30, 0.06);
+  --lg-drop: rgba(28, 28, 30, 0.03);
+  --lg-rim-shine: 0.12;
+}
+
 .keeper-dock[data-theme="dark"] {
   --lg-glass: rgba(28, 28, 30, 0.88);
   --lg-edge: rgba(255, 255, 255, 0.12);
