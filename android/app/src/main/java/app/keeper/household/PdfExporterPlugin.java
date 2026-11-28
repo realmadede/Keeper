@@ -36,15 +36,38 @@ public class PdfExporterPlugin extends Plugin {
             call.reject("Missing PDF content");
             return;
         }
-        String safeName = sanitizeFilename(rawName);
+        String safeName = sanitizeFilename(rawName, ".pdf", "keeper-statement.pdf");
+        exportBytes(call, safeName, base64, "application/pdf", "Share or open PDF");
+    }
 
+    @PluginMethod
+    public void saveAndShareFile(PluginCall call) {
+        String rawName = call.getString("filename");
+        String base64 = call.getString("base64");
+        String mimeType = call.getString("mimeType", "application/octet-stream");
+        String chooserTitle = call.getString("chooserTitle", "Save or share file");
+        if (base64 == null || base64.isEmpty()) {
+            call.reject("Missing file content");
+            return;
+        }
+        String safeName = sanitizeFilename(rawName, "", "keeper-backup.keeper");
+        exportBytes(call, safeName, base64, mimeType, chooserTitle);
+    }
+
+    private void exportBytes(
+        PluginCall call,
+        String safeName,
+        String base64,
+        String mimeType,
+        String chooserTitle
+    ) {
         executor.execute(() -> {
             try {
-                byte[] pdfBytes = Base64.decode(base64, Base64.DEFAULT);
+                byte[] fileBytes = Base64.decode(base64, Base64.DEFAULT);
                 Context context = getContext();
 
                 // 1. Save a permanent copy to Android Downloads (no storage permission needed on API 29+)
-                boolean savedToDownloads = saveToDownloads(context, safeName, pdfBytes);
+                boolean savedToDownloads = saveToDownloads(context, safeName, fileBytes, mimeType);
 
                 // 2. Write a shareable copy in app cache for FileProvider -> Android Share sheet
                 File exportsDir = new File(context.getCacheDir(), "exports");
@@ -53,7 +76,7 @@ public class PdfExporterPlugin extends Plugin {
                 }
                 File shareFile = new File(exportsDir, safeName);
                 try (FileOutputStream fos = new FileOutputStream(shareFile)) {
-                    fos.write(pdfBytes);
+                    fos.write(fileBytes);
                     fos.flush();
                 }
 
@@ -64,12 +87,12 @@ public class PdfExporterPlugin extends Plugin {
                 );
 
                 Intent shareIntent = new Intent(Intent.ACTION_SEND);
-                shareIntent.setType("application/pdf");
+                shareIntent.setType(mimeType);
                 shareIntent.putExtra(Intent.EXTRA_STREAM, shareUri);
                 shareIntent.putExtra(Intent.EXTRA_SUBJECT, safeName);
                 shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
 
-                Intent chooser = Intent.createChooser(shareIntent, "Share or open PDF");
+                Intent chooser = Intent.createChooser(shareIntent, chooserTitle);
                 chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 context.startActivity(chooser);
 
@@ -78,17 +101,17 @@ public class PdfExporterPlugin extends Plugin {
                 result.put("filename", safeName);
                 call.resolve(result);
             } catch (Exception e) {
-                call.reject("Could not export PDF: " + e.getMessage());
+                call.reject("Could not export file: " + e.getMessage());
             }
         });
     }
 
-    private boolean saveToDownloads(Context context, String filename, byte[] bytes) {
+    private boolean saveToDownloads(Context context, String filename, byte[] bytes, String mimeType) {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 ContentValues values = new ContentValues();
                 values.put(MediaStore.Downloads.DISPLAY_NAME, filename);
-                values.put(MediaStore.Downloads.MIME_TYPE, "application/pdf");
+                values.put(MediaStore.Downloads.MIME_TYPE, mimeType);
                 values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
                 ContentResolver resolver = context.getContentResolver();
                 Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
@@ -112,17 +135,16 @@ public class PdfExporterPlugin extends Plugin {
                 return true;
             }
         } catch (Exception ignored) {
-            // Fall through — Share sheet still delivers the PDF cleanly
+            // Fall through — Share sheet still delivers the file cleanly
         }
         return false;
     }
 
-    private String sanitizeFilename(String name) {
-        String fallback = "keeper-statement.pdf";
+    private String sanitizeFilename(String name, String requiredExt, String fallback) {
         if (name == null || name.trim().isEmpty()) return fallback;
         String cleaned = name.replaceAll("[^a-zA-Z0-9._-]", "-");
-        if (!cleaned.toLowerCase().endsWith(".pdf")) {
-            cleaned = cleaned + ".pdf";
+        if (!requiredExt.isEmpty() && !cleaned.toLowerCase().endsWith(requiredExt)) {
+            cleaned = cleaned + requiredExt;
         }
         return cleaned;
     }

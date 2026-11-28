@@ -1,4 +1,6 @@
 - The app opens faster and no longer freezes.
+- Log out a lost or stolen phone from Account, and save a locked backup when switching phones.
+- Cleaner, easier-to-tap PIN lock screen with shake feedback on wrong PIN.
 - Download your house records as a PDF with the Keeper logo and QR code.
 - Scan a PDF QR code or screenshot right inside Keeper to check it is real.
 - See dates on House Needs and pick the date an item was bought.
