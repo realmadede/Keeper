@@ -10,7 +10,6 @@
 @layer base {
   html {
     font-family: "Agrave Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    font-size: calc(16px * var(--keeper-font-scale, 1));
     font-weight: 500;
     background-color: #f6f5f2;
     color: #1c1c1e;
@@ -43,6 +42,25 @@
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* Text-only font size presets (keeps padding, margins, and card layouts identical) */
+:root[data-font-scale="small"] {
+  --text-xs: 0.69rem;
+  --text-sm: 0.805rem;
+  --text-base: 0.92rem;
+  --text-lg: 1.035rem;
+  --text-xl: 1.15rem;
+  --text-2xl: 1.38rem;
+}
+
+:root[data-font-scale="large"] {
+  --text-xs: 0.825rem;
+  --text-sm: 0.9625rem;
+  --text-base: 1.1rem;
+  --text-lg: 1.2375rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.65rem;
 }
 
 /* Custom Glisse theme accents tailored to Keeper's warm-stone & obsidian palette */
