@@ -239,7 +239,7 @@ export function HouseholdView({
                 ? "Local demo mode"
                 : realtimeConnected
                   ? "Live sync active"
-                  : "Synced with Supabase"}
+                  : "Connected & up to date"}
             </span>
 
             {renamingHouse ? (
@@ -381,7 +381,7 @@ export function HouseholdView({
             <div className="pt-2 border-t border-white/10">
               {confirmRotate ? (
                 <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="text-stone-300">Revoke current invite key?</span>
+                  <span className="text-stone-300">Stop current invite code and create a new one?</span>
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
@@ -407,7 +407,7 @@ export function HouseholdView({
                   className="inline-flex items-center gap-1.5 text-xs font-medium text-stone-400 hover:text-white transition-colors cursor-pointer"
                 >
                   <RefreshCw className="h-3 w-3" />
-                  <span>Rotate invite key (revokes current code)</span>
+                  <span>Create a new invite code (stops the old one)</span>
                 </button>
               )}
             </div>

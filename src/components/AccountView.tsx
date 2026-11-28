@@ -194,6 +194,7 @@ export function AccountView({
   const [restoreError, setRestoreError] = useState<string | null>(null);
 
   // Display text size engine (live preview before apply)
+  const [textSizeOpen, setTextSizeOpen] = useState(false);
   const [appliedFontScale, setAppliedFontScale] = useState<FontScalePreset>(() =>
     getFontScalePreset(),
   );
@@ -221,12 +222,12 @@ export function AccountView({
     }
     const verified = await verifyBiometricIdentity();
     if (!verified) {
-      setBioMsg("Biometric verification cancelled");
+      setBioMsg("Fingerprint or face check cancelled");
       return;
     }
     setBiometricsEnabled(true);
     setBiometricsOn(true);
-    setBioMsg("Fingerprint / face unlock enabled");
+    setBioMsg("Fingerprint or face unlock turned on");
     setTimeout(() => setBioMsg(null), 2400);
   };
 
@@ -366,7 +367,7 @@ export function AccountView({
 
   const handleClearLocalCache = () => {
     clearHouseholdSnapshot(profile.id);
-    setCacheClearedMsg("Local offline cache cleared");
+    setCacheClearedMsg("Saved copy on this phone cleared");
     setTimeout(() => setCacheClearedMsg(null), 2400);
   };
 
@@ -377,10 +378,10 @@ export function AccountView({
     try {
       await onSignOutOtherDevices();
       setConfirmSignOutOthers(false);
-      setOthersSignedOutMsg("All other phones have been signed out");
+      setOthersSignedOutMsg("All other phones have been logged out");
       setTimeout(() => setOthersSignedOutMsg(null), 3500);
     } catch (err) {
-      setOthersError(err instanceof Error ? err.message : "Could not sign out other devices.");
+      setOthersError(err instanceof Error ? err.message : "Could not log out other phones.");
     } finally {
       setSigningOutOthers(false);
     }
@@ -401,7 +402,7 @@ export function AccountView({
     setBackupError(null);
     setBackupMsg(null);
     if (backupPassphrase.trim().length < 6) {
-      setBackupError("Use at least 6 characters to lock your backup.");
+      setBackupError("Use at least 6 characters for your backup password.");
       return;
     }
     setExportingBackup(true);
@@ -410,8 +411,8 @@ export function AccountView({
       setBackupPassphrase("");
       setBackupMsg(
         res.savedToDownloads
-          ? `Encrypted backup saved (${res.filename})`
-          : `Encrypted backup ready (${res.filename})`,
+          ? `Locked backup saved (${res.filename})`
+          : `Locked backup ready (${res.filename})`,
       );
       setTimeout(() => setBackupMsg(null), 4000);
     } catch (err) {
@@ -441,21 +442,19 @@ export function AccountView({
     setVerifyBackupError(null);
     setVerifiedBackup(null);
     if (!verifyBackupFileText) {
-      setVerifyBackupError("Pick a .keeper backup file first.");
+      setVerifyBackupError("Choose a saved backup file first.");
       return;
     }
     if (!verifyBackupPass) {
-      setVerifyBackupError("Enter the backup passphrase.");
+      setVerifyBackupError("Enter the backup password.");
       return;
     }
     setVerifyingBackup(true);
     try {
       const payload = await decryptKeeperBackup(verifyBackupFileText, verifyBackupPass);
       setVerifiedBackup(payload);
-    } catch (err) {
-      setVerifyBackupError(
-        err instanceof Error ? err.message : "Wrong passphrase or damaged backup file.",
-      );
+    } catch {
+      setVerifyBackupError("Wrong backup password or unreadable backup file.");
     } finally {
       setVerifyingBackup(false);
     }
@@ -525,9 +524,9 @@ export function AccountView({
           <button
             type="button"
             onClick={() => setEditingProfile((prev) => !prev)}
-            className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-stone-900/10 bg-[#F6F5F2] px-3 py-1.5 text-xs font-medium text-[#1C1C1E] hover:bg-stone-200/60 transition-colors cursor-pointer"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-stone-900/10 bg-[#F6F5F2] px-3 text-xs font-medium text-[#1C1C1E] hover:bg-stone-200/60 transition-colors cursor-pointer"
           >
-            <Pencil className="h-3 w-3" />
+            <Pencil className="h-3.5 w-3.5" />
             {editingProfile ? "Close" : "Edit"}
           </button>
         </div>
@@ -684,751 +683,784 @@ export function AccountView({
 
       </section>
 
-      {/* Text Size & Readability Engine with Live Preview */}
-      {(() => {
-        const draftOpt = getFontScaleOption(draftFontScale);
-        const draftIndex = FONT_SCALE_OPTIONS.findIndex((o) => o.id === draftFontScale);
-        const hasPendingChange = draftFontScale !== appliedFontScale;
-        const px = (base: number) => `${(base * draftOpt.scale).toFixed(1)}px`;
-
-        const handleApplyFontScale = () => {
-          const applied = setFontScalePreset(draftFontScale);
-          setAppliedFontScale(applied.id);
-          setFontScaleSavedMsg(`Text size set to ${applied.label} (${applied.percentLabel})`);
-          setTimeout(() => setFontScaleSavedMsg(null), 2600);
-        };
-
-        const handleResetFontScale = () => {
-          const applied = setFontScalePreset("normal");
-          setAppliedFontScale(applied.id);
-          setDraftFontScale(applied.id);
-          setFontScaleSavedMsg("Text size reset to Normal (100%)");
-          setTimeout(() => setFontScaleSavedMsg(null), 2600);
-        };
-
-        return (
-          <section className="rounded-2xl border border-stone-900/[0.08] bg-white p-4 space-y-3.5">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-start gap-2.5 min-w-0">
-                <Type className="h-4 w-4 shrink-0 mt-0.5 text-[#8F703F]" />
-                <div className="min-w-0">
-                  <h3 className="text-base font-semibold text-[#1C1C1E]">Text size</h3>
-                  <p className="text-xs text-[#52525B] mt-0.5">
-                    Adjust how big words and numbers look across Keeper
-                  </p>
-                </div>
-              </div>
-              <span className="shrink-0 rounded-md bg-[#F6F5F2] px-2 py-0.5 font-mono text-[11px] font-medium text-[#52525B]">
-                {draftOpt.percentLabel}
-              </span>
-            </div>
-
-            {/* Live Preview of How Keeper Will Look After Applying */}
-            <div className="rounded-xl border border-stone-900/[0.08] bg-[#F6F5F2] p-3 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-semibold uppercase tracking-wide text-[#8E8E93]">
-                  Preview after apply
-                </span>
-                <span className="text-[11px] font-medium text-[#8F703F]">
-                  {draftOpt.label} · {draftOpt.hint}
-                </span>
-              </div>
-
-              <div className="rounded-xl border border-stone-900/[0.07] bg-white p-3 space-y-2.5">
-                <div className="flex items-baseline justify-between gap-2">
-                  <span style={{ fontSize: px(12) }} className="text-[#52525B] leading-tight">
-                    Weekly remaining
-                  </span>
-                  <span
-                    style={{ fontSize: px(18) }}
-                    className="font-semibold text-[#1C1C1E] tabular-nums leading-tight"
-                  >
-                    TZS 45,000
-                  </span>
-                </div>
-                <div className="border-t border-stone-900/[0.06] pt-2 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div
-                      style={{ fontSize: px(14) }}
-                      className="font-medium text-[#1C1C1E] truncate leading-snug"
-                    >
-                      Food &amp; Groceries
-                    </div>
-                    <div
-                      style={{ fontSize: px(12) }}
-                      className="text-[#8E8E93] truncate leading-snug"
-                    >
-                      Rice, tomatoes &amp; cooking oil · Today
-                    </div>
-                  </div>
-                  <span
-                    style={{ fontSize: px(14) }}
-                    className="shrink-0 font-semibold text-[#1C1C1E] tabular-nums"
-                  >
-                    -TZS 12,000
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Tactile Range Slider + 3 Preset Buttons */}
-            <div className="space-y-2.5">
-              <div className="flex items-center gap-3 px-0.5">
-                <span className="text-xs font-semibold text-[#8E8E93]">A</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={FONT_SCALE_OPTIONS.length - 1}
-                  step={1}
-                  value={draftIndex >= 0 ? draftIndex : 1}
-                  aria-label="Choose Keeper text size"
-                  onChange={(e) => {
-                    const next = FONT_SCALE_OPTIONS[Number(e.target.value)];
-                    if (next) {
-                      setDraftFontScale(next.id);
-                      setFontScaleSavedMsg(null);
-                    }
-                  }}
-                  className="h-1.5 flex-1 cursor-pointer accent-[#1C1C1E]"
-                />
-                <span className="text-lg font-semibold text-[#1C1C1E]">A</span>
-              </div>
-
-              <div className="grid grid-cols-3 gap-1.5">
-                {FONT_SCALE_OPTIONS.map((opt) => {
-                  const selected = draftFontScale === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => {
-                        setDraftFontScale(opt.id);
-                        setFontScaleSavedMsg(null);
-                      }}
-                      className={`rounded-xl py-2 px-1 text-center text-xs font-medium transition-colors cursor-pointer ${
-                        selected
-                          ? "bg-[#1C1C1E] text-white"
-                          : "border border-stone-900/10 bg-[#F6F5F2] text-[#52525B] hover:text-[#1C1C1E]"
-                      }`}
-                    >
-                      {opt.shortLabel}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {fontScaleSavedMsg && (
-              <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-700">
-                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                <span>{fontScaleSavedMsg}</span>
-              </div>
-            )}
-
-            <div className="flex items-center gap-2">
-              <SoftButton
-                type="button"
-                variant="filled"
-                disabled={!hasPendingChange}
-                onClick={handleApplyFontScale}
-                className="flex-1 !h-9 text-xs font-medium"
-              >
-                {hasPendingChange ? `Apply ${draftOpt.label} text` : `Using ${draftOpt.label} text`}
-              </SoftButton>
-              {appliedFontScale !== "normal" && (
-                <button
-                  type="button"
-                  onClick={handleResetFontScale}
-                  className="shrink-0 rounded-xl border border-stone-900/10 bg-[#F6F5F2] px-3 h-9 text-xs font-medium text-[#52525B] hover:text-[#1C1C1E] cursor-pointer"
-                >
-                  Reset
-                </button>
-              )}
-            </div>
-          </section>
-        );
-      })()}
-
-      {/* Optional Security & Notifications */}
-      <section className="rounded-2xl border border-stone-900/[0.08] bg-white p-4 space-y-3.5">
-        <div>
-          <h3 className="text-base font-semibold text-[#1C1C1E]">Security & alerts</h3>
+      {/* Grouped App Settings: Text Size, PIN Lock, Fingerprint/Face & Alerts */}
+      <section className="rounded-2xl border border-stone-900/[0.08] bg-white overflow-hidden">
+        <div className="px-4 pt-4 pb-2.5">
+          <h3 className="text-base font-semibold text-[#1C1C1E]">App settings</h3>
           <p className="text-xs text-[#52525B] mt-0.5">
-            Optional on-device PIN lock and bill/edit notifications
+            Display, lock screen, and alerts on this phone
           </p>
         </div>
 
-        {/* App PIN Lock */}
-        <div className="rounded-xl border border-stone-900/[0.08] bg-[#F6F5F2] p-3 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <Lock className="h-4 w-4 shrink-0 text-[#52525B]" />
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-[#1C1C1E]">App PIN lock</div>
-                <div className="text-[11px] text-[#52525B]">
-                  {hasPin ? "Active · locks when app resumes" : "Off · require 4-digit PIN to open"}
-                </div>
-              </div>
-            </div>
-            <div className="flex shrink-0 items-center gap-1.5">
-              {hasPin && (
+        <div className="divide-y divide-stone-900/[0.06] border-t border-stone-900/[0.06]">
+          {/* Row 1: Text Size (compact when closed, live preview when expanded) */}
+          {(() => {
+            const appliedOpt = getFontScaleOption(appliedFontScale);
+            const draftOpt = getFontScaleOption(draftFontScale);
+            const draftIndex = FONT_SCALE_OPTIONS.findIndex((o) => o.id === draftFontScale);
+            const hasPendingChange = draftFontScale !== appliedFontScale;
+            const px = (base: number) => `${(base * draftOpt.scale).toFixed(1)}px`;
+
+            const handleApplyFontScale = () => {
+              const applied = setFontScalePreset(draftFontScale);
+              setAppliedFontScale(applied.id);
+              setFontScaleSavedMsg(`Text size set to ${applied.label}`);
+              setTimeout(() => setFontScaleSavedMsg(null), 2600);
+            };
+
+            const handleResetFontScale = () => {
+              const applied = setFontScalePreset("normal");
+              setAppliedFontScale(applied.id);
+              setDraftFontScale(applied.id);
+              setFontScaleSavedMsg("Text size reset to Normal");
+              setTimeout(() => setFontScaleSavedMsg(null), 2600);
+            };
+
+            return (
+              <div>
                 <button
                   type="button"
-                  onClick={handleRemovePin}
-                  className="rounded-lg border border-stone-900/10 bg-white px-2 py-1 text-[11px] font-medium text-rose-700 hover:bg-rose-50 cursor-pointer"
+                  onClick={() => setTextSizeOpen((v) => !v)}
+                  aria-expanded={textSizeOpen}
+                  className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-[#F6F5F2]/60 cursor-pointer"
                 >
-                  Turn off
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  setShowPinForm((v) => !v);
-                  setPinError(null);
-                }}
-                className="rounded-lg bg-[#1C1C1E] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#2C2C30] cursor-pointer"
-              >
-                {showPinForm ? "Cancel" : hasPin ? "Change" : "Set PIN"}
-              </button>
-            </div>
-          </div>
-
-          {pinSavedMsg && (
-            <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-700">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              <span>{pinSavedMsg}</span>
-            </div>
-          )}
-
-          {hasPin && !showPinForm && (
-            <div className="flex items-center justify-between gap-2 border-t border-stone-900/[0.06] pt-2.5">
-              <span className="text-[11px] font-medium text-[#52525B]">Auto-lock after leaving</span>
-              <div className="flex items-center gap-1">
-                {(
-                  [
-                    { value: 0, label: "Immediately" },
-                    { value: 60, label: "1 min" },
-                    { value: 300, label: "5 min" },
-                  ] as const
-                ).map((opt) => {
-                  const active = lockDelaySec === opt.value;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => {
-                        setLockDelaySec(opt.value);
-                        setPinLockDelaySeconds(opt.value);
-                      }}
-                      className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
-                        active
-                          ? "bg-[#1C1C1E] text-white"
-                          : "border border-stone-900/10 bg-white text-[#52525B] hover:text-[#1C1C1E]"
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {showPinForm && (() => {
-            const hasPinConfirm = pinConfirm.length > 0;
-            const pinsMatch = /^\d{4}$/.test(pinInput) && pinInput === pinConfirm;
-            return (
-              <form onSubmit={(e) => void handleSavePin(e)} className="space-y-2 pt-1">
-                <div className="grid grid-cols-2 gap-2">
-                  <MaskedSecretInput
-                    numericOnly
-                    maxLength={4}
-                    placeholder="4-digit PIN"
-                    value={pinInput}
-                    onValueChange={setPinInput}
-                    allowToggleReveal={false}
-                    required
-                    ariaLabel="4-digit PIN"
-                  />
-                  <MaskedSecretInput
-                    numericOnly
-                    maxLength={4}
-                    placeholder="Repeat PIN"
-                    value={pinConfirm}
-                    onValueChange={setPinConfirm}
-                    allowToggleReveal={false}
-                    required
-                    ariaLabel="Repeat 4-digit PIN"
-                  />
-                </div>
-                {hasPinConfirm && (
-                  <div
-                    className={`flex items-center gap-1.5 text-[11px] font-medium ${
-                      pinsMatch ? "text-emerald-700" : "text-rose-700"
-                    }`}
-                  >
-                    {pinsMatch ? (
-                      <>
-                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                        <span>PINs match</span>
-                      </>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#F6F5F2] text-[#8F703F]">
+                      <Type className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium text-[#1C1C1E]">Text size</div>
+                      <div className="text-xs text-[#52525B]">
+                        Make words and numbers smaller or bigger
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="rounded-lg bg-[#F6F5F2] px-2.5 py-1 text-xs font-medium text-[#1C1C1E]">
+                      {appliedOpt.label}
+                    </span>
+                    {textSizeOpen ? (
+                      <ChevronUp className="h-4 w-4 text-[#8E8E93]" />
                     ) : (
-                      <>
-                        <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                        <span>
-                          {pinInput.length < 4 ? "Enter 4 digits first" : "PINs do not match"}
-                        </span>
-                      </>
+                      <ChevronDown className="h-4 w-4 text-[#8E8E93]" />
                     )}
                   </div>
-                )}
-                {pinError && <p className="text-[11px] font-medium text-rose-700">{pinError}</p>}
-                <SoftButton
-                  type="submit"
-                  variant="filled"
-                  disabled={!pinsMatch}
-                  className="w-full !h-9 text-xs font-medium"
-                >
-                  Save 4-digit PIN
-                </SoftButton>
-              </form>
-            );
-          })()}
-        </div>
-
-        {/* Optional Fingerprint / Face Unlock (shown on Android devices with biometric hardware once PIN is set) */}
-        {hasPin && biometricAvailable && (
-          <div className="rounded-xl border border-stone-900/[0.08] bg-[#F6F5F2] p-3 space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Fingerprint className="h-4 w-4 shrink-0 text-[#8F703F]" />
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-[#1C1C1E]">
-                    Fingerprint / Face unlock
-                  </div>
-                  <div className="text-[11px] text-[#52525B]">
-                    {biometricsOn
-                      ? "On · unlock with biometrics (PIN as backup)"
-                      : "Off · tap to enable biometric unlock"}
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => void handleToggleBiometrics()}
-                className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
-                  biometricsOn
-                    ? "bg-[#1C1C1E] text-white"
-                    : "border border-stone-900/10 bg-white text-[#1C1C1E]"
-                }`}
-              >
-                {biometricsOn ? "On" : "Enable"}
-              </button>
-            </div>
-            {bioMsg && <p className="text-[11px] font-medium text-[#8F703F]">{bioMsg}</p>}
-          </div>
-        )}
-
-        {/* Optional Local & Browser Notifications */}
-        {canUseNotifications && (
-          <div className="rounded-xl border border-stone-900/[0.08] bg-[#F6F5F2] p-3 space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Bell className="h-4 w-4 shrink-0 text-[#52525B]" />
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-[#1C1C1E]">
-                    Notifications (entries, needs &amp; bills)
-                  </div>
-                  <div className="text-[11px] text-[#52525B]">
-                    {notifsOn
-                      ? "On · alerts for roommate entries, needs, bills & edits"
-                      : "Off · opt in for bill reminders & roommate alerts"}
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => void handleToggleNotifications()}
-                className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
-                  notifsOn
-                    ? "bg-[#1C1C1E] text-white"
-                    : "border border-stone-900/10 bg-white text-[#1C1C1E]"
-                }`}
-              >
-                {notifsOn ? "On" : "Enable"}
-              </button>
-            </div>
-            {notifStatus && (
-              <p className="text-[11px] font-medium text-[#8F703F]">{notifStatus}</p>
-            )}
-          </div>
-        )}
-      </section>
-
-      {/* Phone Transfer & Theft Safety */}
-      {!isDemoMode && (
-        <section className="rounded-2xl border border-stone-900/[0.08] bg-white p-4 space-y-3.5">
-          <div>
-            <h3 className="text-base font-semibold text-[#1C1C1E]">Phone transfer &amp; theft safety</h3>
-            <p className="text-xs text-[#52525B] mt-0.5">
-              Protect your household if a phone is lost, stolen, or replaced
-            </p>
-          </div>
-
-          {/* Stolen-Phone Kill-Switch: Sign out all other devices */}
-          <div className="rounded-xl border border-stone-900/[0.08] bg-[#F6F5F2] p-3 space-y-2.5">
-            <div className="flex items-start justify-between gap-2.5">
-              <div className="flex items-start gap-2.5 min-w-0">
-                <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5 text-rose-700" />
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-[#1C1C1E]">Lost or stolen phone?</div>
-                  <div className="text-[11px] text-[#52525B] leading-snug">
-                    Log out every other phone signed into your account while keeping this one active.
-                  </div>
-                </div>
-              </div>
-              {!confirmSignOutOthers && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setConfirmSignOutOthers(true);
-                    setOthersError(null);
-                  }}
-                  className="shrink-0 rounded-lg border border-rose-700/20 bg-white px-2.5 py-1 text-[11px] font-medium text-rose-700 hover:bg-rose-50 cursor-pointer"
-                >
-                  Sign out others
                 </button>
-              )}
-            </div>
 
-            {confirmSignOutOthers && (
-              <div className="rounded-lg border border-rose-700/20 bg-rose-50/70 p-2.5 space-y-2">
-                <p className="text-[11px] font-medium text-rose-900 leading-snug">
-                  This signs out Keeper on all other phones and browsers right away. This device
-                  stays signed in.
-                </p>
-                <div className="flex items-center justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setConfirmSignOutOthers(false)}
-                    className="rounded-lg border border-stone-900/10 bg-white px-2.5 py-1 text-[11px] font-medium text-[#52525B] cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    disabled={signingOutOthers}
-                    onClick={() => void handleSignOutOthers()}
-                    className="rounded-lg bg-rose-700 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-rose-800 disabled:opacity-50 cursor-pointer"
-                  >
-                    {signingOutOthers ? "Signing out..." : "Confirm sign out"}
-                  </button>
-                </div>
-              </div>
-            )}
+                {textSizeOpen && (
+                  <div className="border-t border-stone-900/[0.06] bg-[#F6F5F2]/65 px-4 py-3.5 space-y-3">
+                    {/* Live Preview */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-medium text-[#52525B]">
+                          Preview after apply
+                        </span>
+                        <span className="text-[11px] font-medium text-[#8F703F]">
+                          {draftOpt.label} ({draftOpt.percentLabel})
+                        </span>
+                      </div>
+                      <div className="rounded-xl border border-stone-900/[0.08] bg-white p-3 space-y-2.5">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span style={{ fontSize: px(12) }} className="text-[#52525B] leading-tight">
+                            Weekly remaining
+                          </span>
+                          <span
+                            style={{ fontSize: px(18) }}
+                            className="font-semibold text-[#1C1C1E] tabular-nums leading-tight"
+                          >
+                            TZS 45,000
+                          </span>
+                        </div>
+                        <div className="border-t border-stone-900/[0.06] pt-2 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div
+                              style={{ fontSize: px(14) }}
+                              className="font-medium text-[#1C1C1E] truncate leading-snug"
+                            >
+                              Food &amp; Groceries
+                            </div>
+                            <div
+                              style={{ fontSize: px(12) }}
+                              className="text-[#8E8E93] truncate leading-snug"
+                            >
+                              Rice, tomatoes &amp; cooking oil · Today
+                            </div>
+                          </div>
+                          <span
+                            style={{ fontSize: px(14) }}
+                            className="shrink-0 font-semibold text-[#1C1C1E] tabular-nums"
+                          >
+                            -TZS 12,000
+                          </span>
+                        </div>
+                      </div>
+                    </div>
 
-            {othersSignedOutMsg && (
-              <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-700">
-                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                <span>{othersSignedOutMsg}</span>
-              </div>
-            )}
-            {othersError && <p className="text-[11px] font-medium text-rose-700">{othersError}</p>}
-          </div>
+                    {/* Slider + 3 Equal Buttons */}
+                    <div className="space-y-2.5">
+                      <div className="flex items-center gap-3 px-0.5">
+                        <span className="text-xs font-semibold text-[#8E8E93]">A</span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={FONT_SCALE_OPTIONS.length - 1}
+                          step={1}
+                          value={draftIndex >= 0 ? draftIndex : 1}
+                          aria-label="Choose Keeper text size"
+                          onChange={(e) => {
+                            const next = FONT_SCALE_OPTIONS[Number(e.target.value)];
+                            if (next) {
+                              setDraftFontScale(next.id);
+                              setFontScaleSavedMsg(null);
+                            }
+                          }}
+                          className="h-1.5 flex-1 cursor-pointer accent-[#1C1C1E]"
+                        />
+                        <span className="text-lg font-semibold text-[#1C1C1E]">A</span>
+                      </div>
 
-          {/* Guided Transfer to a New Phone */}
-          <div className="rounded-xl border border-stone-900/[0.08] bg-[#F6F5F2] overflow-hidden">
-            <button
-              type="button"
-              onClick={() => setTransferOpen((prev) => !prev)}
-              aria-expanded={transferOpen}
-              className="flex w-full items-center justify-between gap-2 p-3 text-left transition-colors hover:bg-stone-200/40 cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Smartphone className="h-4 w-4 shrink-0 text-[#8F703F]" />
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-[#1C1C1E]">
-                    Switching to a new phone
-                  </div>
-                  <div className="text-[11px] text-[#52525B]">
-                    Check sync, save an encrypted backup, and wipe this old phone
-                  </div>
-                </div>
-              </div>
-              {transferOpen ? (
-                <ChevronUp className="h-4 w-4 shrink-0 text-[#8E8E93]" />
-              ) : (
-                <ChevronDown className="h-4 w-4 shrink-0 text-[#8E8E93]" />
-              )}
-            </button>
+                      <div className="grid grid-cols-3 gap-2">
+                        {FONT_SCALE_OPTIONS.map((opt) => {
+                          const selected = draftFontScale === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => {
+                                setDraftFontScale(opt.id);
+                                setFontScaleSavedMsg(null);
+                              }}
+                              className={`h-9 rounded-xl px-2 text-center text-xs font-medium transition-colors cursor-pointer ${
+                                selected
+                                  ? "bg-[#1C1C1E] text-white"
+                                  : "border border-stone-900/10 bg-white text-[#52525B] hover:text-[#1C1C1E]"
+                              }`}
+                            >
+                              {opt.shortLabel}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
 
-            {transferOpen && (
-              <div className="border-t border-stone-900/[0.06] p-3 space-y-3.5 bg-white/70">
-                {/* Step 1: Cloud sync check */}
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-semibold uppercase tracking-wide text-[#8E8E93]">
-                    1. Cloud sync check
-                  </div>
-                  {pendingSyncCount > 0 ? (
-                    <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-700/20 bg-amber-50/80 px-2.5 py-2">
-                      <span className="text-[11px] font-medium text-amber-900">
-                        {pendingSyncCount} offline{" "}
-                        {pendingSyncCount === 1 ? "entry needs" : "entries need"} to sync first.
-                      </span>
-                      {onSyncNow && (
+                    {fontScaleSavedMsg && (
+                      <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                        <span>{fontScaleSavedMsg}</span>
+                      </div>
+                    )}
+
+                    <div className="flex items-center gap-2">
+                      <SoftButton
+                        type="button"
+                        variant="filled"
+                        disabled={!hasPendingChange}
+                        onClick={handleApplyFontScale}
+                        className="flex-1 !h-10 text-xs font-medium"
+                      >
+                        {hasPendingChange
+                          ? `Apply ${draftOpt.label} text`
+                          : `Using ${draftOpt.label} text`}
+                      </SoftButton>
+                      {appliedFontScale !== "normal" && (
                         <button
                           type="button"
-                          disabled={syncingTransfer}
-                          onClick={() => void handleSyncForTransfer()}
-                          className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[#1C1C1E] px-2 py-1 text-[11px] font-medium text-white disabled:opacity-50 cursor-pointer"
+                          onClick={handleResetFontScale}
+                          className="shrink-0 h-10 rounded-xl border border-stone-900/10 bg-white px-3.5 text-xs font-medium text-[#52525B] hover:text-[#1C1C1E] cursor-pointer"
                         >
-                          <RefreshCw
-                            className={`h-3 w-3 ${syncingTransfer ? "animate-spin" : ""}`}
-                          />
-                          {syncingTransfer ? "Syncing..." : "Sync now"}
+                          Reset
                         </button>
                       )}
                     </div>
-                  ) : (
-                    <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-700">
-                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                      <span>
-                        All records are saved in Supabase — signing in on your new phone restores
-                        everything automatically.
-                      </span>
-                    </div>
-                  )}
-                </div>
-
-                {/* Step 2: Optional Encrypted Backup (.keeper) */}
-                <div className="border-t border-stone-900/[0.06] pt-3 space-y-2">
-                  <div className="text-[11px] font-semibold uppercase tracking-wide text-[#8E8E93]">
-                    2. Optional encrypted backup (.keeper)
                   </div>
-                  <p className="text-[11px] text-[#52525B] leading-snug">
-                    Save a password-locked copy of your household records to Downloads or Google
-                    Drive for extra peace of mind.
-                  </p>
-                  <form onSubmit={(e) => void handleExportBackup(e)} className="space-y-2">
-                    <MaskedSecretInput
-                      placeholder="Backup passphrase (min. 6 characters)"
-                      minLength={6}
-                      value={backupPassphrase}
-                      onValueChange={setBackupPassphrase}
-                      icon={<Lock className="h-4 w-4" />}
-                      ariaLabel="Backup passphrase"
-                    />
-                    {backupError && (
-                      <p className="text-[11px] font-medium text-rose-700">{backupError}</p>
-                    )}
-                    {backupMsg && (
-                      <div className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-700">
-                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                        <span>{backupMsg}</span>
-                      </div>
-                    )}
-                    <SoftButton
-                      type="submit"
-                      variant="filled"
-                      disabled={exportingBackup || backupPassphrase.trim().length < 6}
-                      icon={<Download className="h-3.5 w-3.5" />}
-                      className="w-full !h-9 text-xs font-medium"
-                    >
-                      {exportingBackup ? "Encrypting..." : "Save encrypted backup"}
-                    </SoftButton>
-                  </form>
+                )}
+              </div>
+            );
+          })()}
 
-                  {/* Verify an existing .keeper backup */}
-                  <div className="pt-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setVerifyBackupOpen((v) => !v);
-                        setVerifyBackupError(null);
-                        setVerifiedBackup(null);
-                      }}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[#52525B] hover:text-[#1C1C1E] cursor-pointer"
-                    >
-                      <FileCheck2 className="h-3.5 w-3.5" />
-                      <span>
-                        {verifyBackupOpen ? "Hide backup checker" : "Test a .keeper backup file"}
-                      </span>
-                    </button>
+          {/* Row 2: App PIN Lock + Clean Stacked Auto-Lock Timer */}
+          <div className="px-4 py-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#F6F5F2] text-[#52525B]">
+                  <Lock className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-sm font-medium text-[#1C1C1E]">App PIN lock</div>
+                  <div className="text-xs text-[#52525B]">
+                    {hasPin ? "On · asks for 4-digit PIN" : "Off · protect Keeper with a PIN"}
+                  </div>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {hasPin && (
+                  <button
+                    type="button"
+                    onClick={handleRemovePin}
+                    className="h-8 rounded-xl border border-stone-900/10 bg-white px-3 text-xs font-medium text-rose-700 hover:bg-rose-50 cursor-pointer"
+                  >
+                    Turn off
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPinForm((v) => !v);
+                    setPinError(null);
+                  }}
+                  className="h-8 rounded-xl bg-[#1C1C1E] px-3 text-xs font-medium text-white hover:bg-[#2C2C30] cursor-pointer"
+                >
+                  {showPinForm ? "Cancel" : hasPin ? "Change" : "Set PIN"}
+                </button>
+              </div>
+            </div>
 
-                    {verifyBackupOpen && (
-                      <form
-                        onSubmit={(e) => void handleVerifyBackup(e)}
-                        className="mt-2 rounded-lg border border-stone-900/[0.08] bg-[#F6F5F2] p-2.5 space-y-2"
+            {pinSavedMsg && (
+              <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                <span>{pinSavedMsg}</span>
+              </div>
+            )}
+
+            {hasPin && !showPinForm && (
+              <div className="rounded-xl bg-[#F6F5F2] p-3 space-y-2">
+                <div className="text-xs font-medium text-[#52525B]">Lock automatically after leaving</div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      { value: 0, label: "Immediately" },
+                      { value: 60, label: "1 min" },
+                      { value: 300, label: "5 min" },
+                    ] as const
+                  ).map((opt) => {
+                    const active = lockDelaySec === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => {
+                          setLockDelaySec(opt.value);
+                          setPinLockDelaySeconds(opt.value);
+                        }}
+                        className={`h-8 rounded-lg px-2 text-xs font-medium transition-colors cursor-pointer ${
+                          active
+                            ? "bg-[#1C1C1E] text-white"
+                            : "border border-stone-900/10 bg-white text-[#52525B] hover:text-[#1C1C1E]"
+                        }`}
                       >
-                        <input
-                          ref={backupFileInputRef}
-                          type="file"
-                          accept=".keeper,.json,application/json,application/octet-stream"
-                          onChange={(e) => void handleSelectBackupFile(e)}
-                          className="hidden"
-                        />
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="truncate text-[11px] text-[#52525B]">
-                            {verifyBackupFileName ?? "No .keeper file selected"}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => backupFileInputRef.current?.click()}
-                            className="shrink-0 rounded-md border border-stone-900/10 bg-white px-2 py-1 text-[11px] font-medium text-[#1C1C1E] cursor-pointer"
-                          >
-                            Choose file
-                          </button>
-                        </div>
-                        <MaskedSecretInput
-                          placeholder="Enter backup passphrase"
-                          value={verifyBackupPass}
-                          onValueChange={setVerifyBackupPass}
-                          icon={<Lock className="h-4 w-4" />}
-                          ariaLabel="Verify backup passphrase"
-                        />
-                        {verifyBackupError && (
-                          <p className="text-[11px] font-medium text-rose-700">
-                            {verifyBackupError}
-                          </p>
-                        )}
-                        {verifiedBackup && (
-                          <div className="rounded-md border border-emerald-700/20 bg-emerald-50/80 p-2.5 text-[11px] text-emerald-900 space-y-2">
-                            <div className="space-y-0.5">
-                              <div className="font-semibold">
-                                Valid backup · {verifiedBackup.household.name}
-                              </div>
-                              <div>
-                                {verifiedBackup.transactions.length} entries ·{" "}
-                                {verifiedBackup.needs.length} needs · {verifiedBackup.bills.length}{" "}
-                                bills
-                              </div>
-                              <div className="text-[10px] text-emerald-800/80">
-                                Saved {new Date(verifiedBackup.exportedAt).toLocaleString()}
-                              </div>
-                            </div>
-
-                            {memberRole === "admin" && onRestoreBackup && (
-                              <div className="border-t border-emerald-800/15 pt-2 space-y-1.5">
-                                {confirmRestoreBackup ? (
-                                  <div className="space-y-1.5">
-                                    <p className="text-[11px] font-medium text-emerald-950 leading-snug">
-                                      Add back any missing entries, needs, or bills from this backup
-                                      without duplicating existing records?
-                                    </p>
-                                    <div className="flex items-center justify-end gap-1.5">
-                                      <button
-                                        type="button"
-                                        onClick={() => setConfirmRestoreBackup(false)}
-                                        className="rounded-md border border-stone-900/10 bg-white px-2 py-1 text-[11px] font-medium text-[#52525B] cursor-pointer"
-                                      >
-                                        Cancel
-                                      </button>
-                                      <button
-                                        type="button"
-                                        disabled={restoringBackup}
-                                        onClick={() => void handleRestoreVerifiedBackup()}
-                                        className="rounded-md bg-[#1C1C1E] px-2.5 py-1 text-[11px] font-medium text-white disabled:opacity-50 cursor-pointer"
-                                      >
-                                        {restoringBackup ? "Restoring..." : "Confirm restore"}
-                                      </button>
-                                    </div>
-                                  </div>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setConfirmRestoreBackup(true);
-                                      setRestoreError(null);
-                                      setRestoreMsg(null);
-                                    }}
-                                    className="w-full rounded-md bg-[#1C1C1E] px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-[#2C2C30] cursor-pointer"
-                                  >
-                                    Restore missing records to house (Admin)
-                                  </button>
-                                )}
-                                {restoreMsg && (
-                                  <p className="text-[11px] font-medium text-emerald-800">
-                                    {restoreMsg}
-                                  </p>
-                                )}
-                                {restoreError && (
-                                  <p className="text-[11px] font-medium text-rose-700">
-                                    {restoreError}
-                                  </p>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        )}
-                        <SoftButton
-                          type="submit"
-                          disabled={verifyingBackup || !verifyBackupFileText || !verifyBackupPass}
-                          className="w-full !h-8 text-[11px] font-medium"
-                        >
-                          {verifyingBackup ? "Checking..." : "Check backup"}
-                        </SoftButton>
-                      </form>
-                    )}
-                  </div>
-                </div>
-
-                {/* Step 3: Clean sign-out & wipe old phone */}
-                <div className="border-t border-stone-900/[0.06] pt-3 space-y-2">
-                  <div className="text-[11px] font-semibold uppercase tracking-wide text-[#8E8E93]">
-                    3. Finish on this old phone
-                  </div>
-                  <p className="text-[11px] text-[#52525B] leading-snug">
-                    Once you are signed in on your new phone, sign out and clear Keeper&apos;s local
-                    cache and PIN from this phone.
-                  </p>
-                  {confirmWipeSignOut ? (
-                    <div className="rounded-lg border border-amber-700/20 bg-amber-50/80 p-2.5 space-y-2">
-                      <p className="text-[11px] font-medium text-amber-900">
-                        Clear local cache, remove this phone&apos;s PIN, and sign out now?
-                      </p>
-                      <div className="flex items-center justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setConfirmWipeSignOut(false)}
-                          className="rounded-lg border border-stone-900/10 bg-white px-2.5 py-1 text-[11px] font-medium text-[#52525B] cursor-pointer"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          disabled={wipingPhone}
-                          onClick={() => void handleWipeAndSignOut()}
-                          className="rounded-lg bg-[#1C1C1E] px-2.5 py-1 text-[11px] font-medium text-white disabled:opacity-50 cursor-pointer"
-                        >
-                          {wipingPhone ? "Clearing..." : "Wipe & sign out"}
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={pendingSyncCount > 0}
-                      onClick={() => setConfirmWipeSignOut(true)}
-                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-stone-900/10 bg-white px-3 py-2 text-xs font-medium text-[#1C1C1E] hover:bg-stone-100 disabled:opacity-45 cursor-pointer"
-                    >
-                      <LogOut className="h-3.5 w-3.5" />
-                      <span>
-                        {pendingSyncCount > 0
-                          ? "Sync offline entries before wiping"
-                          : "Sign out & wipe this phone"}
-                      </span>
-                    </button>
-                  )}
+                        {opt.label}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
+
+            {showPinForm && (() => {
+              const hasPinConfirm = pinConfirm.length > 0;
+              const pinsMatch = /^\d{4}$/.test(pinInput) && pinInput === pinConfirm;
+              return (
+                <form
+                  onSubmit={(e) => void handleSavePin(e)}
+                  className="rounded-xl bg-[#F6F5F2] p-3 space-y-2.5"
+                >
+                  <div className="grid grid-cols-2 gap-2">
+                    <MaskedSecretInput
+                      numericOnly
+                      maxLength={4}
+                      placeholder="4-digit PIN"
+                      value={pinInput}
+                      onValueChange={setPinInput}
+                      allowToggleReveal={false}
+                      required
+                      ariaLabel="4-digit PIN"
+                    />
+                    <MaskedSecretInput
+                      numericOnly
+                      maxLength={4}
+                      placeholder="Repeat PIN"
+                      value={pinConfirm}
+                      onValueChange={setPinConfirm}
+                      allowToggleReveal={false}
+                      required
+                      ariaLabel="Repeat 4-digit PIN"
+                    />
+                  </div>
+                  {hasPinConfirm && (
+                    <div
+                      className={`flex items-center gap-1.5 text-xs font-medium ${
+                        pinsMatch ? "text-emerald-700" : "text-rose-700"
+                      }`}
+                    >
+                      {pinsMatch ? (
+                        <>
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                          <span>PINs match</span>
+                        </>
+                      ) : (
+                        <>
+                          <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                          <span>
+                            {pinInput.length < 4 ? "Enter 4 digits first" : "PINs do not match"}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  )}
+                  {pinError && <p className="text-xs font-medium text-rose-700">{pinError}</p>}
+                  <SoftButton
+                    type="submit"
+                    variant="filled"
+                    disabled={!pinsMatch}
+                    className="w-full !h-10 text-xs font-medium"
+                  >
+                    Save 4-digit PIN
+                  </SoftButton>
+                </form>
+              );
+            })()}
+          </div>
+
+          {/* Row 3: Fingerprint / Face Unlock */}
+          {hasPin && biometricAvailable && (
+            <div className="px-4 py-3.5 space-y-1.5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#F6F5F2] text-[#8F703F]">
+                    <Fingerprint className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium text-[#1C1C1E]">
+                      Fingerprint or face unlock
+                    </div>
+                    <div className="text-xs text-[#52525B]">
+                      {biometricsOn
+                        ? "On · use fingerprint or face (PIN as backup)"
+                        : "Off · unlock faster without typing your PIN"}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleToggleBiometrics()}
+                  className={`h-8 min-w-[76px] shrink-0 rounded-xl px-3 text-xs font-medium transition-colors cursor-pointer ${
+                    biometricsOn
+                      ? "bg-[#1C1C1E] text-white"
+                      : "border border-stone-900/10 bg-[#F6F5F2] text-[#1C1C1E] hover:bg-stone-200/60"
+                  }`}
+                >
+                  {biometricsOn ? "On" : "Turn on"}
+                </button>
+              </div>
+              {bioMsg && <p className="pl-11 text-xs font-medium text-[#8F703F]">{bioMsg}</p>}
+            </div>
+          )}
+
+          {/* Row 4: Notifications */}
+          {canUseNotifications && (
+            <div className="px-4 py-3.5 space-y-1.5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#F6F5F2] text-[#52525B]">
+                    <Bell className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium text-[#1C1C1E]">Alerts &amp; reminders</div>
+                    <div className="text-xs text-[#52525B]">
+                      {notifsOn
+                        ? "On · alerts for roommate entries, needs & bills"
+                        : "Off · get alerts for bills and roommate updates"}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleToggleNotifications()}
+                  className={`h-8 min-w-[76px] shrink-0 rounded-xl px-3 text-xs font-medium transition-colors cursor-pointer ${
+                    notifsOn
+                      ? "bg-[#1C1C1E] text-white"
+                      : "border border-stone-900/10 bg-[#F6F5F2] text-[#1C1C1E] hover:bg-stone-200/60"
+                  }`}
+                >
+                  {notifsOn ? "On" : "Turn on"}
+                </button>
+              </div>
+              {notifStatus && (
+                <p className="pl-11 text-xs font-medium text-[#8F703F]">{notifStatus}</p>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Backup & Lost Phone */}
+      {!isDemoMode && (
+        <section className="rounded-2xl border border-stone-900/[0.08] bg-white overflow-hidden">
+          <div className="px-4 pt-4 pb-2.5">
+            <h3 className="text-base font-semibold text-[#1C1C1E]">Backup &amp; lost phone</h3>
+            <p className="text-xs text-[#52525B] mt-0.5">
+              Protect your house if a phone is lost, stolen, or replaced
+            </p>
+          </div>
+
+          <div className="divide-y divide-stone-900/[0.06] border-t border-stone-900/[0.06]">
+            {/* Lost or stolen phone */}
+            <div className="px-4 py-3.5 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-700">
+                    <ShieldAlert className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium text-[#1C1C1E]">Lost or stolen phone?</div>
+                    <div className="text-xs text-[#52525B]">
+                      Log out all other phones while keeping this one signed in
+                    </div>
+                  </div>
+                </div>
+                {!confirmSignOutOthers && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmSignOutOthers(true);
+                      setOthersError(null);
+                    }}
+                    className="h-8 shrink-0 rounded-xl border border-rose-700/20 bg-rose-50/70 px-3 text-xs font-medium text-rose-700 hover:bg-rose-100/70 cursor-pointer"
+                  >
+                    Log out others
+                  </button>
+                )}
+              </div>
+
+              {confirmSignOutOthers && (
+                <div className="rounded-xl border border-rose-700/20 bg-rose-50/70 p-3 space-y-2.5">
+                  <p className="text-xs font-medium text-rose-900 leading-snug">
+                    Log out Keeper on every other phone right now? This phone stays signed in.
+                  </p>
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmSignOutOthers(false)}
+                      className="h-8 rounded-xl border border-stone-900/10 bg-white px-3 text-xs font-medium text-[#52525B] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={signingOutOthers}
+                      onClick={() => void handleSignOutOthers()}
+                      className="h-8 rounded-xl bg-rose-700 px-3 text-xs font-medium text-white hover:bg-rose-800 disabled:opacity-50 cursor-pointer"
+                    >
+                      {signingOutOthers ? "Logging out..." : "Confirm log out"}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {othersSignedOutMsg && (
+                <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  <span>{othersSignedOutMsg}</span>
+                </div>
+              )}
+              {othersError && <p className="text-xs font-medium text-rose-700">{othersError}</p>}
+            </div>
+
+            {/* Moving to a new phone */}
+            <div>
+              <button
+                type="button"
+                onClick={() => setTransferOpen((prev) => !prev)}
+                aria-expanded={transferOpen}
+                className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-[#F6F5F2]/60 cursor-pointer"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#F6F5F2] text-[#8F703F]">
+                    <Smartphone className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium text-[#1C1C1E]">
+                      Moving to a new phone
+                    </div>
+                    <div className="text-xs text-[#52525B]">
+                      Check saved entries, save a backup, and clear this old phone
+                    </div>
+                  </div>
+                </div>
+                {transferOpen ? (
+                  <ChevronUp className="h-4 w-4 shrink-0 text-[#8E8E93]" />
+                ) : (
+                  <ChevronDown className="h-4 w-4 shrink-0 text-[#8E8E93]" />
+                )}
+              </button>
+
+              {transferOpen && (
+                <div className="border-t border-stone-900/[0.06] bg-[#F6F5F2]/65 px-4 py-3.5 space-y-4">
+                  {/* Step 1 */}
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-semibold text-[#1C1C1E]">
+                      1. Make sure all entries are saved online
+                    </div>
+                    {pendingSyncCount > 0 ? (
+                      <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-700/20 bg-amber-50/90 px-3 py-2.5">
+                        <span className="text-xs font-medium text-amber-900">
+                          {pendingSyncCount}{" "}
+                          {pendingSyncCount === 1 ? "offline entry needs" : "offline entries need"}{" "}
+                          to be saved online first.
+                        </span>
+                        {onSyncNow && (
+                          <button
+                            type="button"
+                            disabled={syncingTransfer}
+                            onClick={() => void handleSyncForTransfer()}
+                            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl bg-[#1C1C1E] px-3 text-xs font-medium text-white disabled:opacity-50 cursor-pointer"
+                          >
+                            <RefreshCw
+                              className={`h-3.5 w-3.5 ${syncingTransfer ? "animate-spin" : ""}`}
+                            />
+                            {syncingTransfer ? "Saving..." : "Save now"}
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="flex items-start gap-2 text-xs font-medium text-emerald-700">
+                        <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+                        <span>
+                          All your records are safely backed up online. Sign in on your new phone
+                          and everything will appear automatically.
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Step 2 */}
+                  <div className="border-t border-stone-900/[0.06] pt-3.5 space-y-2.5">
+                    <div className="text-xs font-semibold text-[#1C1C1E]">
+                      2. Save a locked backup file (optional)
+                    </div>
+                    <p className="text-xs text-[#52525B] leading-snug">
+                      Save a password-locked copy of your house records to Downloads or Google Drive
+                      for extra safety.
+                    </p>
+                    <form onSubmit={(e) => void handleExportBackup(e)} className="space-y-2.5">
+                      <MaskedSecretInput
+                        placeholder="Backup password (min. 6 characters)"
+                        minLength={6}
+                        value={backupPassphrase}
+                        onValueChange={setBackupPassphrase}
+                        icon={<Lock className="h-4 w-4" />}
+                        ariaLabel="Backup password"
+                      />
+                      {backupError && (
+                        <p className="text-xs font-medium text-rose-700">{backupError}</p>
+                      )}
+                      {backupMsg && (
+                        <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                          <span>{backupMsg}</span>
+                        </div>
+                      )}
+                      <SoftButton
+                        type="submit"
+                        variant="filled"
+                        disabled={exportingBackup || backupPassphrase.trim().length < 6}
+                        icon={<Download className="h-3.5 w-3.5" />}
+                        className="w-full !h-10 text-xs font-medium"
+                      >
+                        {exportingBackup ? "Locking backup..." : "Save locked backup"}
+                      </SoftButton>
+                    </form>
+
+                    {/* Check or Restore a saved backup file */}
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVerifyBackupOpen((v) => !v);
+                          setVerifyBackupError(null);
+                          setVerifiedBackup(null);
+                        }}
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-[#52525B] hover:text-[#1C1C1E] cursor-pointer"
+                      >
+                        <FileCheck2 className="h-3.5 w-3.5" />
+                        <span>
+                          {verifyBackupOpen ? "Hide backup checker" : "Check a saved backup file"}
+                        </span>
+                      </button>
+
+                      {verifyBackupOpen && (
+                        <form
+                          onSubmit={(e) => void handleVerifyBackup(e)}
+                          className="mt-2.5 rounded-xl border border-stone-900/[0.08] bg-white p-3 space-y-2.5"
+                        >
+                          <input
+                            ref={backupFileInputRef}
+                            type="file"
+                            accept=".keeper,.json,application/json,application/octet-stream"
+                            onChange={(e) => void handleSelectBackupFile(e)}
+                            className="hidden"
+                          />
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate text-xs text-[#52525B]">
+                              {verifyBackupFileName ?? "No backup file chosen"}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => backupFileInputRef.current?.click()}
+                              className="h-8 shrink-0 rounded-xl border border-stone-900/10 bg-[#F6F5F2] px-3 text-xs font-medium text-[#1C1C1E] cursor-pointer"
+                            >
+                              Choose file
+                            </button>
+                          </div>
+                          <MaskedSecretInput
+                            placeholder="Enter backup password"
+                            value={verifyBackupPass}
+                            onValueChange={setVerifyBackupPass}
+                            icon={<Lock className="h-4 w-4" />}
+                            ariaLabel="Backup password"
+                          />
+                          {verifyBackupError && (
+                            <p className="text-xs font-medium text-rose-700">{verifyBackupError}</p>
+                          )}
+                          {verifiedBackup && (
+                            <div className="rounded-xl border border-emerald-700/20 bg-emerald-50/80 p-3 text-xs text-emerald-900 space-y-2.5">
+                              <div className="space-y-0.5">
+                                <div className="font-semibold">
+                                  Backup verified · {verifiedBackup.household.name}
+                                </div>
+                                <div>
+                                  {verifiedBackup.transactions.length} entries ·{" "}
+                                  {verifiedBackup.needs.length} needs ·{" "}
+                                  {verifiedBackup.bills.length} bills
+                                </div>
+                                <div className="text-[11px] text-emerald-800/80">
+                                  Saved {new Date(verifiedBackup.exportedAt).toLocaleString()}
+                                </div>
+                              </div>
+
+                              {memberRole === "admin" && onRestoreBackup && (
+                                <div className="border-t border-emerald-800/15 pt-2.5 space-y-2">
+                                  {confirmRestoreBackup ? (
+                                    <div className="space-y-2">
+                                      <p className="text-xs font-medium text-emerald-950 leading-snug">
+                                        Add back any missing entries, needs, or bills from this
+                                        backup? Existing records will not be duplicated.
+                                      </p>
+                                      <div className="flex items-center justify-end gap-2">
+                                        <button
+                                          type="button"
+                                          onClick={() => setConfirmRestoreBackup(false)}
+                                          className="h-8 rounded-xl border border-stone-900/10 bg-white px-3 text-xs font-medium text-[#52525B] cursor-pointer"
+                                        >
+                                          Cancel
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={restoringBackup}
+                                          onClick={() => void handleRestoreVerifiedBackup()}
+                                          className="h-8 rounded-xl bg-[#1C1C1E] px-3 text-xs font-medium text-white disabled:opacity-50 cursor-pointer"
+                                        >
+                                          {restoringBackup ? "Restoring..." : "Confirm restore"}
+                                        </button>
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setConfirmRestoreBackup(true);
+                                        setRestoreError(null);
+                                        setRestoreMsg(null);
+                                      }}
+                                      className="h-9 w-full rounded-xl bg-[#1C1C1E] px-3 text-xs font-medium text-white hover:bg-[#2C2C30] cursor-pointer"
+                                    >
+                                      Restore missing records to house (Admin)
+                                    </button>
+                                  )}
+                                  {restoreMsg && (
+                                    <p className="text-xs font-medium text-emerald-800">
+                                      {restoreMsg}
+                                    </p>
+                                  )}
+                                  {restoreError && (
+                                    <p className="text-xs font-medium text-rose-700">
+                                      {restoreError}
+                                    </p>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                          <SoftButton
+                            type="submit"
+                            disabled={verifyingBackup || !verifyBackupFileText || !verifyBackupPass}
+                            className="w-full !h-9 text-xs font-medium"
+                          >
+                            {verifyingBackup ? "Checking..." : "Check backup"}
+                          </SoftButton>
+                        </form>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Step 3 */}
+                  <div className="border-t border-stone-900/[0.06] pt-3.5 space-y-2.5">
+                    <div className="text-xs font-semibold text-[#1C1C1E]">
+                      3. Finish on this old phone
+                    </div>
+                    <p className="text-xs text-[#52525B] leading-snug">
+                      After you are signed in on your new phone, clear Keeper&apos;s saved copy and
+                      PIN from this phone and sign out.
+                    </p>
+                    {confirmWipeSignOut ? (
+                      <div className="rounded-xl border border-amber-700/20 bg-amber-50/80 p-3 space-y-2.5">
+                        <p className="text-xs font-medium text-amber-900">
+                          Clear this phone&apos;s saved copy and PIN, then sign out now?
+                        </p>
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmWipeSignOut(false)}
+                            className="h-8 rounded-xl border border-stone-900/10 bg-white px-3 text-xs font-medium text-[#52525B] cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={wipingPhone}
+                            onClick={() => void handleWipeAndSignOut()}
+                            className="h-8 rounded-xl bg-[#1C1C1E] px-3 text-xs font-medium text-white disabled:opacity-50 cursor-pointer"
+                          >
+                            {wipingPhone ? "Clearing..." : "Clear & sign out"}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={pendingSyncCount > 0}
+                        onClick={() => setConfirmWipeSignOut(true)}
+                        className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-stone-900/10 bg-white px-3 text-xs font-medium text-[#1C1C1E] hover:bg-stone-100 disabled:opacity-45 cursor-pointer"
+                      >
+                        <LogOut className="h-4 w-4" />
+                        <span>
+                          {pendingSyncCount > 0
+                            ? "Save offline entries first"
+                            : "Clear this phone & sign out"}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </section>
       )}
 
       <SupportAndAboutCard onSubmitFeedback={onSubmitFeedback} onOpenUpdate={onOpenUpdate} />
 
-      {/* Standalone Sign Out Section */}
+      {/* Sign Out Section */}
       <section className="rounded-2xl border border-stone-900/[0.08] bg-white p-4 space-y-3">
         {signOutWarning && pendingSyncCount > 0 ? (
           <div className="rounded-xl border border-amber-700/20 bg-amber-50/80 p-3 space-y-2.5">
@@ -1437,17 +1469,17 @@ export function AccountView({
               <p className="leading-snug">
                 You have{" "}
                 <strong>
-                  {pendingSyncCount} unsynced offline{" "}
-                  {pendingSyncCount === 1 ? "entry" : "entries"}
+                  {pendingSyncCount} offline{" "}
+                  {pendingSyncCount === 1 ? "entry" : "entries"} waiting to save
                 </strong>
-                . Sync before signing out so your changes are saved to the house.
+                . Save online before signing out so your house does not lose them.
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setSignOutWarning(false)}
-                className="rounded-lg border border-stone-900/10 bg-white px-2.5 py-1.5 text-xs font-medium text-[#52525B] cursor-pointer"
+                className="h-8 rounded-xl border border-stone-900/10 bg-white px-3 text-xs font-medium text-[#52525B] cursor-pointer"
               >
                 Cancel
               </button>
@@ -1456,18 +1488,18 @@ export function AccountView({
                   type="button"
                   disabled={syncingBeforeSignOut}
                   onClick={() => void handleSyncBeforeSignOut()}
-                  className="inline-flex items-center gap-1 rounded-lg bg-[#1C1C1E] px-2.5 py-1.5 text-xs font-medium text-white disabled:opacity-50 cursor-pointer"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-[#1C1C1E] px-3 text-xs font-medium text-white disabled:opacity-50 cursor-pointer"
                 >
                   <RefreshCw
-                    className={`h-3 w-3 ${syncingBeforeSignOut ? "animate-spin" : ""}`}
+                    className={`h-3.5 w-3.5 ${syncingBeforeSignOut ? "animate-spin" : ""}`}
                   />
-                  {syncingBeforeSignOut ? "Syncing..." : "Sync now"}
+                  {syncingBeforeSignOut ? "Saving..." : "Save now"}
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => void onSignOut()}
-                className="rounded-lg bg-rose-700 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-rose-800 cursor-pointer"
+                className="h-8 rounded-xl bg-rose-700 px-3 text-xs font-medium text-white hover:bg-rose-800 cursor-pointer"
               >
                 Sign out anyway
               </button>
@@ -1484,17 +1516,17 @@ export function AccountView({
         )}
       </section>
 
-      {/* Collapsed Danger Zone (hidden by default at bottom) */}
+      {/* Collapsed More Account Options */}
       <section className="rounded-2xl border border-stone-900/[0.08] bg-white overflow-hidden">
         <button
           type="button"
           onClick={() => setDangerZoneOpen((prev) => !prev)}
           aria-expanded={dangerZoneOpen}
-          className="flex w-full items-center justify-between px-4 py-3 text-left transition-colors hover:bg-[#F6F5F2]/60 cursor-pointer"
+          className="flex w-full items-center justify-between px-4 py-3.5 text-left transition-colors hover:bg-[#F6F5F2]/60 cursor-pointer"
         >
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="h-3.5 w-3.5 text-[#8E8E93]" />
-            <span className="text-xs font-medium text-[#52525B]">Danger zone & data</span>
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle className="h-4 w-4 text-[#8E8E93]" />
+            <span className="text-xs font-medium text-[#52525B]">More account options</span>
           </div>
           {dangerZoneOpen ? (
             <ChevronUp className="h-4 w-4 text-[#8E8E93]" />
@@ -1504,18 +1536,20 @@ export function AccountView({
         </button>
 
         {dangerZoneOpen && (
-          <div className="border-t border-stone-900/[0.06] px-4 py-3.5 space-y-3.5">
-            {/* Clear Local Offline Cache */}
+          <div className="divide-y divide-stone-900/[0.06] border-t border-stone-900/[0.06]">
+            {/* Clear Saved Phone Copy */}
             {!isDemoMode && (
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center justify-between gap-3 px-4 py-3.5">
                 <div className="min-w-0">
-                  <div className="text-xs font-medium text-[#1C1C1E]">Clear local cache</div>
-                  <div className="text-[11px] text-[#52525B]">
-                    Removes cached offline copy on this device without deleting house data
+                  <div className="text-sm font-medium text-[#1C1C1E]">
+                    Clear saved copy on this phone
+                  </div>
+                  <div className="text-xs text-[#52525B]">
+                    Removes the offline copy on this phone without deleting house records
                   </div>
                   {cacheClearedMsg && (
-                    <div className="mt-1 flex items-center gap-1 text-[11px] font-medium text-emerald-700">
-                      <CheckCircle2 className="h-3 w-3" />
+                    <div className="mt-1 flex items-center gap-1 text-xs font-medium text-emerald-700">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
                       <span>{cacheClearedMsg}</span>
                     </div>
                   )}
@@ -1523,16 +1557,16 @@ export function AccountView({
                 <button
                   type="button"
                   onClick={handleClearLocalCache}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-stone-900/10 bg-[#F6F5F2] px-2.5 py-1.5 text-[11px] font-medium text-[#1C1C1E] hover:bg-stone-200/60 cursor-pointer"
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-stone-900/10 bg-[#F6F5F2] px-3 text-xs font-medium text-[#1C1C1E] hover:bg-stone-200/60 cursor-pointer"
                 >
-                  <Database className="h-3 w-3" />
+                  <Database className="h-3.5 w-3.5" />
                   Clear
                 </button>
               </div>
             )}
 
-            {/* Leave House (with confirmation) */}
-            <div className={!isDemoMode ? "border-t border-stone-900/[0.06] pt-3.5" : ""}>
+            {/* Leave House */}
+            <div className="px-4 py-3.5">
               {confirmLeaveHouse ? (
                 <div className="rounded-xl border border-amber-700/20 bg-amber-50/70 p-3 space-y-2.5">
                   <p className="text-xs font-medium text-amber-900">
@@ -1544,7 +1578,7 @@ export function AccountView({
                     <button
                       type="button"
                       onClick={() => setConfirmLeaveHouse(false)}
-                      className="rounded-lg border border-stone-900/10 bg-white px-2.5 py-1 text-xs font-medium text-[#52525B] cursor-pointer"
+                      className="h-8 rounded-xl border border-stone-900/10 bg-white px-3 text-xs font-medium text-[#52525B] cursor-pointer"
                     >
                       Cancel
                     </button>
@@ -1552,7 +1586,7 @@ export function AccountView({
                       type="button"
                       disabled={leavingHouse}
                       onClick={() => void handleLeaveHousehold()}
-                      className="rounded-lg bg-rose-700 px-2.5 py-1 text-xs font-medium text-white hover:bg-rose-800 disabled:opacity-50 cursor-pointer"
+                      className="h-8 rounded-xl bg-rose-700 px-3 text-xs font-medium text-white hover:bg-rose-800 disabled:opacity-50 cursor-pointer"
                     >
                       {leavingHouse
                         ? "Leaving..."
@@ -1565,30 +1599,30 @@ export function AccountView({
               ) : (
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="text-xs font-medium text-[#1C1C1E]">
+                    <div className="text-sm font-medium text-[#1C1C1E]">
                       {isDemoMode ? "Reset demo household" : "Leave house"}
                     </div>
-                    <div className="text-[11px] text-[#52525B]">
+                    <div className="text-xs text-[#52525B]">
                       {isDemoMode
-                        ? "Restore the sample roommates and transactions"
-                        : "Remove yourself from this shared household"}
+                        ? "Restore the sample roommates and entries"
+                        : "Remove yourself from this shared house"}
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => setConfirmLeaveHouse(true)}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-rose-700/20 bg-rose-50/60 px-2.5 py-1.5 text-[11px] font-medium text-rose-700 hover:bg-rose-100/70 cursor-pointer"
+                    className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-rose-700/20 bg-rose-50/60 px-3 text-xs font-medium text-rose-700 hover:bg-rose-100/70 cursor-pointer"
                   >
-                    <DoorOpen className="h-3 w-3" />
+                    <DoorOpen className="h-3.5 w-3.5" />
                     {isDemoMode ? "Reset" : "Leave"}
                   </button>
                 </div>
               )}
             </div>
 
-            {/* Delete Account (requires typing DELETE) */}
+            {/* Delete Account */}
             {!isDemoMode && (
-              <div className="border-t border-stone-900/[0.06] pt-3.5">
+              <div className="px-4 py-3.5">
                 {confirmDeleteAccount ? (
                   <div className="rounded-xl border border-rose-700/20 bg-rose-50/70 p-3 space-y-2.5">
                     <p className="text-xs font-medium text-rose-800">
@@ -1601,7 +1635,7 @@ export function AccountView({
                       onChange={(e) => setDeleteConfirmText(e.target.value)}
                       placeholder="Type DELETE"
                       autoCapitalize="characters"
-                      className="w-full rounded-lg border border-rose-700/25 bg-white px-3 py-1.5 text-xs text-[#1C1C1E] placeholder:text-[#8E8E93] focus:outline-none focus:ring-2 focus:ring-rose-700/25"
+                      className="w-full h-10 rounded-xl border border-rose-700/25 bg-white px-3 text-xs text-[#1C1C1E] placeholder:text-[#8E8E93] focus:outline-none focus:ring-2 focus:ring-rose-700/25"
                     />
                     <div className="flex items-center justify-end gap-2">
                       <button
@@ -1610,7 +1644,7 @@ export function AccountView({
                           setConfirmDeleteAccount(false);
                           setDeleteConfirmText("");
                         }}
-                        className="rounded-lg border border-stone-900/10 bg-white px-2.5 py-1 text-xs font-medium text-[#52525B] cursor-pointer"
+                        className="h-8 rounded-xl border border-stone-900/10 bg-white px-3 text-xs font-medium text-[#52525B] cursor-pointer"
                       >
                         Cancel
                       </button>
@@ -1620,7 +1654,7 @@ export function AccountView({
                           deletingAccount || deleteConfirmText.trim().toUpperCase() !== "DELETE"
                         }
                         onClick={() => void handleDeleteAccount()}
-                        className="rounded-lg bg-rose-700 px-2.5 py-1 text-xs font-medium text-white hover:bg-rose-800 disabled:opacity-40 cursor-pointer"
+                        className="h-8 rounded-xl bg-rose-700 px-3 text-xs font-medium text-white hover:bg-rose-800 disabled:opacity-40 cursor-pointer"
                       >
                         {deletingAccount ? "Deleting..." : "Delete account"}
                       </button>
@@ -1629,9 +1663,9 @@ export function AccountView({
                 ) : (
                   <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0">
-                      <div className="text-xs font-medium text-rose-700">Delete my account</div>
-                      <div className="text-[11px] text-[#52525B]">
-                        Permanently erase your account and profile
+                      <div className="text-sm font-medium text-rose-700">Delete my account</div>
+                      <div className="text-xs text-[#52525B]">
+                        Permanently remove your account and profile
                       </div>
                     </div>
                     <button
@@ -1640,9 +1674,9 @@ export function AccountView({
                         setConfirmDeleteAccount(true);
                         setDeleteConfirmText("");
                       }}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-rose-700/20 bg-rose-50/60 px-2.5 py-1.5 text-[11px] font-medium text-rose-700 hover:bg-rose-100/70 cursor-pointer"
+                      className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-rose-700/20 bg-rose-50/60 px-3 text-xs font-medium text-rose-700 hover:bg-rose-100/70 cursor-pointer"
                     >
-                      <Trash2 className="h-3 w-3" />
+                      <Trash2 className="h-3.5 w-3.5" />
                       Delete
                     </button>
                   </div>

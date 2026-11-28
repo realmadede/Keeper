@@ -58,7 +58,7 @@ const FAQ_ITEMS = [
   },
   {
     q: "What should I do if my phone is lost or stolen?",
-    a: "Sign in on a new phone or the Keeper web app, open Account -> Phone transfer & theft safety, and tap 'Sign out others'. A house admin can also remove your account from the House tab immediately until you are back.",
+    a: "Sign in on a new phone or the Keeper web app, open Account -> Backup & lost phone, and tap 'Log out others'. A house admin can also remove your account from the House tab immediately until you are back.",
   },
   {
     q: "How do I make the text bigger or smaller?",
@@ -66,7 +66,7 @@ const FAQ_ITEMS = [
   },
   {
     q: "How does offline mode work?",
-    a: "Keeper caches your latest household data on your phone so it opens even without internet. Any new entries or needs you record offline are marked 'Pending sync' and upload automatically once you reconnect.",
+    a: "Keeper keeps a copy of your latest house records on your phone so it opens even without internet. Any new entries or needs you add offline are marked 'Pending sync' and save online automatically once internet returns.",
   },
   {
     q: "What happens if we overspend our weekly budget?",
@@ -205,7 +205,7 @@ export function SupportAndAboutCard({
   };
 
   const handleShareApp = async () => {
-    const shareText = `Manage your shared house budget transparently with Keeper (TZS):\nAndroid APK: ${ANDROID_APK_URL}`;
+    const shareText = `Manage your shared house budget together with Keeper (TZS):\nAndroid app: ${ANDROID_APK_URL}`;
     try {
       if (navigator.share) {
         await navigator.share({
@@ -446,7 +446,7 @@ export function SupportAndAboutCard({
             rel="noopener noreferrer"
             className="font-medium text-[#1C1C1E] underline underline-offset-2"
           >
-            Download latest APK
+            Download latest Android app
           </a>
         </div>
       )}
