@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Delete, Fingerprint, Lock } from "lucide-react";
+import { Glass } from "glisse";
+import { Delete, Fingerprint } from "lucide-react";
 import {
   checkBiometricAvailable,
   isBiometricsEnabled,
@@ -49,6 +50,16 @@ interface PinLockScreenProps {
 
 const DIGITS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "bio", "0", "del"] as const;
 
+function triggerHaptic(pattern: number | number[]): void {
+  try {
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+      navigator.vibrate(pattern);
+    }
+  } catch {
+    // Ignore unsupported vibration environments
+  }
+}
+
 export function PinLockScreen({ expectedHash, onUnlock }: PinLockScreenProps) {
   const [digits, setDigits] = useState("");
   const [revealedIndex, setRevealedIndex] = useState<number | null>(null);
@@ -91,12 +102,15 @@ export function PinLockScreen({ expectedHash, onUnlock }: PinLockScreenProps) {
     }
     setError(false);
     if (key === "del") {
+      if (digits.length === 0) return;
+      triggerHaptic(10);
       if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
       setRevealedIndex(null);
       setDigits((prev) => prev.slice(0, -1));
       return;
     }
     if (digits.length >= 4) return;
+    triggerHaptic(10);
     const next = digits + key;
     setDigits(next);
 
@@ -114,96 +128,136 @@ export function PinLockScreen({ expectedHash, onUnlock }: PinLockScreenProps) {
         setRevealedIndex(null);
         onUnlock();
       } else {
+        triggerHaptic([35, 30, 35]);
         setError(true);
         setTimeout(() => {
           setDigits("");
           setRevealedIndex(null);
-        }, 380);
+        }, 400);
       }
     }
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#F6F5F2] px-6 py-8">
-      <div className="w-full max-w-[320px] space-y-6 text-center">
-        <div className="space-y-2.5">
-          <KeeperLogo size={54} className="mx-auto drop-shadow-[0_8px_18px_rgba(28,28,30,0.14)]" />
-          <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#8F703F]">
-            <Lock className="h-3.5 w-3.5" />
-            <span>Keeper is locked</span>
-          </div>
-          <h1 className="text-lg font-semibold text-[#1C1C1E]">Enter 4-digit PIN</h1>
+    <div
+      className="keeper-pin-screen fixed inset-0 z-[100] flex flex-col justify-between overflow-hidden bg-[#F6F5F2] px-6 select-none"
+      style={{
+        paddingTop: "max(env(safe-area-inset-top, 0px), 24px)",
+        paddingBottom: "max(env(safe-area-inset-bottom, 0px), 32px)",
+      }}
+    >
+      {/* Subtle warm-gold ambient glow behind the logo */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-24 left-1/2 h-72 w-72 -translate-x-1/2 rounded-full opacity-55 blur-3xl"
+        style={{
+          background:
+            "radial-gradient(circle, rgba(214, 181, 124, 0.34) 0%, rgba(214, 181, 124, 0) 70%)",
+        }}
+      />
+
+      {/* Upper Area: Logo, Single Title, and 4-Dot Glisse Pill */}
+      <div className="relative z-10 flex flex-1 flex-col items-center justify-center text-center">
+        <KeeperLogo
+          size={58}
+          className="drop-shadow-[0_10px_22px_rgba(28,28,30,0.14)]"
+        />
+
+        <div className="mt-4 flex h-7 items-center justify-center">
+          <h1
+            className={`text-[17px] font-semibold tracking-[-0.01em] transition-colors ${
+              error ? "text-rose-600" : "text-[#1C1C1E]"
+            }`}
+          >
+            {error ? "Incorrect PIN" : "Enter PIN"}
+          </h1>
         </div>
 
-        {/* 4 PIN Slots (briefly shows last typed digit for 2s, then masks into obsidian dot) */}
-        <div className="flex items-center justify-center gap-3.5">
-          {[0, 1, 2, 3].map((idx) => {
-            const filled = idx < digits.length;
-            const showChar = filled && revealedIndex === idx;
+        {/* 4 Clean Circular Dots inside a Single Subtle Glisse Pill */}
+        <div className={`mt-5 flex justify-center ${error ? "keeper-pin-shake" : ""}`}>
+          <Glass className="inline-flex h-12 items-center justify-center gap-5 rounded-full px-7">
+            {[0, 1, 2, 3].map((idx) => {
+              const filled = idx < digits.length;
+              const showChar = filled && revealedIndex === idx && !error;
+              return (
+                <span
+                  key={idx}
+                  className="flex h-6 w-6 items-center justify-center"
+                >
+                  {showChar ? (
+                    <span className="text-[17px] font-semibold tabular-nums text-[#1C1C1E]">
+                      {digits[idx]}
+                    </span>
+                  ) : filled ? (
+                    <span
+                      className={`h-3 w-3 rounded-full transition-all duration-150 ${
+                        error ? "bg-rose-600" : "bg-[#1C1C1E]"
+                      }`}
+                    />
+                  ) : (
+                    <span className="h-3 w-3 rounded-full border-[1.5px] border-stone-400/75 transition-all duration-150" />
+                  )}
+                </span>
+              );
+            })}
+          </Glass>
+        </div>
+      </div>
+
+      {/* Lower Area: Thumb-Friendly Classic Banking Circles Keypad */}
+      <div className="relative z-10 mx-auto w-full max-w-[276px] pb-2">
+        <div className="grid grid-cols-3 justify-items-center gap-x-6 gap-y-3.5 sm:gap-y-4">
+          {DIGITS.map((key) => {
+            if (key === "bio") {
+              if (!canUseBiometric) {
+                return <div key="empty-bio" className="h-[64px] w-[64px] sm:h-[68px] sm:w-[68px]" aria-hidden="true" />;
+              }
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-label="Unlock with fingerprint or face"
+                  onClick={() => void handlePress(key)}
+                  className="flex h-[64px] w-[64px] sm:h-[68px] sm:w-[68px] items-center justify-center rounded-full border border-[#D6B57C]/35 bg-[#FDFBF7] text-[#8F703F] shadow-[0_2px_10px_rgba(143,112,63,0.08)] active:scale-90 active:bg-[#F4EDE0] transition-[transform,background-color] duration-100 cursor-pointer"
+                >
+                  <Fingerprint className="h-6 w-6" />
+                </button>
+              );
+            }
+
+            if (key === "del") {
+              const hidden = digits.length === 0;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-label="Delete digit"
+                  aria-hidden={hidden}
+                  tabIndex={hidden ? -1 : 0}
+                  onClick={() => void handlePress(key)}
+                  className={`flex h-[64px] w-[64px] sm:h-[68px] sm:w-[68px] items-center justify-center rounded-full text-[#52525B] active:scale-90 active:bg-stone-900/[0.06] transition-[opacity,transform,background-color] duration-150 ${
+                    hidden
+                      ? "pointer-events-none scale-90 opacity-0"
+                      : "cursor-pointer scale-100 opacity-100"
+                  }`}
+                >
+                  <Delete className="h-5 w-5" />
+                </button>
+              );
+            }
+
             return (
-              <span
-                key={idx}
-                className={`flex h-9 w-9 items-center justify-center rounded-xl border text-base font-semibold transition-colors ${
-                  error
-                    ? "border-rose-600 bg-rose-50 text-rose-700"
-                    : filled
-                      ? "border-[#1C1C1E] bg-white text-[#1C1C1E]"
-                      : "border-stone-300 bg-white/60 text-transparent"
-                }`}
-              >
-                {showChar ? (
-                  digits[idx]
-                ) : filled ? (
-                  <span
-                    className={`h-2.5 w-2.5 rounded-full ${
-                      error ? "bg-rose-600" : "bg-[#1C1C1E]"
-                    }`}
-                  />
-                ) : null}
-              </span>
-            );
-          })}
-        </div>
-
-        {error ? (
-          <p className="text-xs font-medium text-rose-700">Incorrect PIN — try again</p>
-        ) : (
-          <p className="text-xs text-[#8E8E93]">
-            {canUseBiometric
-              ? "Use fingerprint/face or enter your 4-digit PIN"
-              : "Enter your passcode to view household records"}
-          </p>
-        )}
-
-        {/* Tactile Keypad */}
-        <div className="grid grid-cols-3 gap-3 pt-1">
-          {DIGITS.map((key) =>
-            key === "bio" && !canUseBiometric ? (
-              <div key="empty-bio" />
-            ) : (
               <button
                 key={key}
                 type="button"
-                aria-label={
-                  key === "bio"
-                    ? "Unlock with fingerprint or face"
-                    : key === "del"
-                      ? "Delete digit"
-                      : `Digit ${key}`
-                }
+                aria-label={`Digit ${key}`}
                 onClick={() => void handlePress(key)}
-                className="flex h-14 items-center justify-center rounded-2xl border border-stone-900/[0.08] bg-white text-lg font-semibold text-[#1C1C1E] shadow-[0_2px_8px_rgba(28,28,30,0.04)] active:scale-95 active:bg-stone-100 transition-[transform,background-color] cursor-pointer"
+                className="flex h-[64px] w-[64px] sm:h-[68px] sm:w-[68px] items-center justify-center rounded-full border border-stone-900/[0.06] bg-white text-[24px] font-medium tabular-nums text-[#1C1C1E] shadow-[0_2px_10px_rgba(28,28,30,0.05)] active:scale-90 active:bg-stone-100 active:shadow-none transition-[transform,background-color,box-shadow] duration-100 cursor-pointer"
               >
-                {key === "del" ? (
-                  <Delete className="h-5 w-5 text-[#52525B]" />
-                ) : key === "bio" ? (
-                  <Fingerprint className="h-6 w-6 text-[#8F703F]" />
-                ) : (
-                  key
-                )}
+                {key}
               </button>
-            ),
-          )}
+            );
+          })}
         </div>
       </div>
     </div>

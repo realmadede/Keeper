@@ -52,6 +52,35 @@
   --lg-drop: rgba(28, 28, 30, 0.05);
 }
 
+.keeper-pin-screen {
+  --lg-glass: rgba(255, 255, 255, 0.86);
+  --lg-edge: rgba(28, 28, 30, 0.06);
+  --lg-drop: rgba(28, 28, 30, 0.03);
+  --lg-rim-shine: 0.12;
+}
+
+@keyframes keeper-pin-shake {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-8px);
+  }
+  40% {
+    transform: translateX(8px);
+  }
+  60% {
+    transform: translateX(-5px);
+  }
+  80% {
+    transform: translateX(5px);
+  }
+}
+
+.keeper-pin-shake {
+  animation: keeper-pin-shake 0.36s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
 .keeper-dock[data-theme="dark"] {
   --lg-glass: rgba(28, 28, 30, 0.88);
   --lg-edge: rgba(255, 255, 255, 0.12);
