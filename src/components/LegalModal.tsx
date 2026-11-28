@@ -73,8 +73,8 @@ export function LegalModal({ doc, onClose }: LegalModalProps) {
               <section>
                 <h3 className="font-semibold text-[#1C1C1E] mb-1">3. Your responsibility</h3>
                 <p>
-                  Keep your login, PIN, and household invite key private, and enter honest figures.
-                  Edits, deletions, and budget changes are logged in your household Activity Log so
+                  Keep your login, PIN, and household invite code private, and enter honest figures.
+                  Edits, deletions, and budget changes appear in your household Activity Log so
                   everyone can see what changed. Settling money between roommates is up to your
                   household.
                 </p>
@@ -82,15 +82,15 @@ export function LegalModal({ doc, onClose }: LegalModalProps) {
               <section>
                 <h3 className="font-semibold text-[#1C1C1E] mb-1">4. Lost phones, backups &amp; leaving</h3>
                 <p>
-                  If a phone is lost or stolen, sign in on another device and tap{" "}
-                  <strong className="font-medium text-[#1C1C1E]">Sign out others</strong> in Account,
-                  or ask a house admin to remove the member in House. If you export an encrypted{" "}
-                  <code className="font-mono text-[11px]">.keeper</code> backup, keep your passphrase
-                  safe — we cannot recover a forgotten passphrase.
+                  If a phone is lost or stolen, sign in on another phone and tap{" "}
+                  <strong className="font-medium text-[#1C1C1E]">Log out others</strong> in Account,
+                  or ask a house admin to remove the member in House. If you save a password-locked
+                  backup file, remember your backup password — we cannot recover a forgotten backup
+                  password.
                 </p>
                 <p className="mt-1.5">
                   You can leave your household or delete your account anytime in{" "}
-                  <strong className="font-medium text-[#1C1C1E]">Account → Danger zone &amp; data</strong>.
+                  <strong className="font-medium text-[#1C1C1E]">Account → More account options</strong>.
                   Past entries stay in the shared ledger so your roommates&apos; totals stay accurate.
                 </p>
               </section>
@@ -98,8 +98,7 @@ export function LegalModal({ doc, onClose }: LegalModalProps) {
                 <h3 className="font-semibold text-[#1C1C1E] mb-1">5. Service availability</h3>
                 <p>
                   Keeper is provided as-is. We work to keep it fast and reliable, but we cannot
-                  guarantee zero downtime or take responsibility for disputes between roommates. For
-                  help, email{" "}
+                  promise zero downtime or settle disputes between roommates. For help, email{" "}
                   <span className="font-medium text-[#1C1C1E]">bagomwaraphael@gmail.com</span>.
                 </p>
               </section>
@@ -109,48 +108,46 @@ export function LegalModal({ doc, onClose }: LegalModalProps) {
               <section>
                 <h3 className="font-semibold text-[#1C1C1E] mb-1">1. What we store</h3>
                 <p>
-                  Keeper stores only what your household needs to run: your display name, email
-                  address, avatar color, household membership, transactions, house needs, bills,
-                  activity log entries, and PDF statement verification codes (
-                  <code className="font-mono text-[11px]">KPR-XXXX-XXXX</code>).
+                  Keeper stores only what your household needs to work: your name, email address,
+                  avatar color, household membership, entries, house needs, bills, activity log
+                  notes, and PDF check codes (<code className="font-mono text-[11px]">KPR-XXXX-XXXX</code>).
                 </p>
               </section>
               <section>
-                <h3 className="font-semibold text-[#1C1C1E] mb-1">2. Who can see your data</h3>
+                <h3 className="font-semibold text-[#1C1C1E] mb-1">2. Who can see your records</h3>
                 <p>
-                  Your records live in Supabase PostgreSQL with Row-Level Security turned on for
-                  every table. Only signed-in members of your own household can view your ledger,
-                  activity log, or verify your household&apos;s PDF statements. People in other
-                  households cannot see or verify your records.
+                  Your household records are stored safely online and locked to your household only.
+                  Only signed-in members of your own house can view your ledger, check your Activity
+                  Log, or verify your PDF statements. People in other houses cannot see or verify
+                  your records.
                 </p>
               </section>
               <section>
                 <h3 className="font-semibold text-[#1C1C1E] mb-1">3. What stays only on your phone</h3>
                 <p>
-                  Your 4-digit app PIN hash, auto-lock timer, fingerprint/face setting, text size,
-                  alert preferences, and offline cache stay on your device only. When you scan a PDF
-                  QR code using your camera or a screenshot, scanning happens locally on your device
-                  — Keeper never uploads your camera feed or photos. Encrypted{" "}
-                  <code className="font-mono text-[11px]">.keeper</code> backups are locked on your
-                  device with AES-256-GCM before saving.
+                  Your 4-digit app PIN, auto-lock timer, fingerprint or face setting, text size,
+                  alert settings, and offline copy stay on your phone only. When you scan a PDF QR
+                  code with your camera or pick a screenshot, checking happens right on your phone —
+                  Keeper never uploads your camera feed or photos. Backup files are locked with your
+                  backup password on your phone before saving.
                 </p>
               </section>
               <section>
                 <h3 className="font-semibold text-[#1C1C1E] mb-1">4. No ads, no tracking</h3>
                 <p>
-                  Keeper has no ads, no third-party analytics trackers, and never sells or shares your
-                  data with marketers. Local storage is used only for your sign-in session, offline
-                  cache, and device settings.
+                  Keeper shows no ads, does not track you across other apps, and never sells or
+                  shares your household information. Phone storage is used only to keep you signed
+                  in, let Keeper open offline, and remember your settings.
                 </p>
               </section>
               <section>
                 <h3 className="font-semibold text-[#1C1C1E] mb-1">5. Your controls &amp; contact</h3>
                 <p>
-                  From the <strong className="font-medium text-[#1C1C1E]">Account</strong> tab you
-                  can edit your profile, change your password, sign out other devices, save an
-                  encrypted backup, clear local cache, leave your house, or permanently delete your
-                  account. From <strong className="font-medium text-[#1C1C1E]">Ledger</strong> you
-                  can export verified PDF statements. Questions? Email{" "}
+                  In the <strong className="font-medium text-[#1C1C1E]">Account</strong> tab you can
+                  edit your profile, change your password, log out other phones, save a locked
+                  backup, clear your saved phone copy, leave your house, or permanently delete your
+                  account. In <strong className="font-medium text-[#1C1C1E]">Ledger</strong> you can
+                  download PDF statements. Questions? Email{" "}
                   <span className="font-medium text-[#1C1C1E]">bagomwaraphael@gmail.com</span>.
                 </p>
               </section>
