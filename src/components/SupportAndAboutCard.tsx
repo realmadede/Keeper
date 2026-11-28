@@ -47,7 +47,19 @@ const FAQ_ITEMS = [
   },
   {
     q: "How do roommates join our household?",
-    a: "Share your 8-character House Key, invite link, or QR code from the top of this tab. New roommates paste it on the welcome or onboarding screen to join automatically.",
+    a: "Open the House tab and share your 8-character House Key, invite link, or QR code. New roommates paste it on the welcome or onboarding screen to join.",
+  },
+  {
+    q: "How do I check if a Keeper PDF statement is real?",
+    a: "Open Ledger and tap Verify. You can scan the PDF's QR code with your camera, pick a screenshot/photo of the PDF, or type the KPR-... code manually. Only signed-in members of your own household can verify it.",
+  },
+  {
+    q: "What should I do if my phone is lost or stolen?",
+    a: "Sign in on a new phone or the Keeper web app, open Account -> Phone transfer & theft safety, and tap 'Sign out others'. A house admin can also remove your account from the House tab immediately until you are back.",
+  },
+  {
+    q: "How do I make the text bigger or smaller?",
+    a: "Go to Account -> Text size, slide or tap Small, Normal, or Large to preview how Keeper will look, and tap Apply.",
   },
   {
     q: "How does offline mode work?",
