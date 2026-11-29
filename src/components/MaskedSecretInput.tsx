@@ -13,6 +13,8 @@ interface MaskedSecretInputProps {
   allowToggleReveal?: boolean;
   revealMs?: number;
   ariaLabel?: string;
+  invalid?: boolean;
+  shakeCount?: number;
 }
 
 /**
@@ -31,16 +33,38 @@ export function MaskedSecretInput({
   allowToggleReveal = true,
   revealMs = 2000,
   ariaLabel,
+  invalid = false,
+  shakeCount = 0,
 }: MaskedSecretInputProps) {
   const [showFull, setShowFull] = useState(false);
   const [revealLast, setRevealLast] = useState(false);
   const timerRef = useRef<number | null>(null);
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const lastShakeRef = useRef(0);
 
   useEffect(() => {
     return () => {
       if (timerRef.current) window.clearTimeout(timerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (!shakeCount || shakeCount === lastShakeRef.current) return;
+    lastShakeRef.current = shakeCount;
+    const el = wrapperRef.current;
+    if (el) {
+      el.classList.remove("keeper-shake");
+      void el.offsetWidth;
+      el.classList.add("keeper-shake");
+    }
+    try {
+      if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+        navigator.vibrate([30, 25, 30]);
+      }
+    } catch {
+      // Ignore unsupported vibration environments
+    }
+  }, [shakeCount]);
 
   const scheduleHide = () => {
     if (timerRef.current) window.clearTimeout(timerRef.current);
@@ -87,9 +111,21 @@ export function MaskedSecretInput({
   };
 
   return (
-    <div className="relative flex w-full items-center">
+    <div
+      ref={wrapperRef}
+      onAnimationEnd={(e) => {
+        if (e.animationName === "keeper-pin-shake") {
+          e.currentTarget.classList.remove("keeper-shake");
+        }
+      }}
+      className="relative flex w-full items-center"
+    >
       {icon && (
-        <span className="pointer-events-none absolute left-3 flex items-center text-[#8E8E93]">
+        <span
+          className={`pointer-events-none absolute left-3 flex items-center transition-colors ${
+            invalid ? "text-rose-500" : "text-[#8E8E93]"
+          }`}
+        >
           {icon}
         </span>
       )}
@@ -101,15 +137,18 @@ export function MaskedSecretInput({
         spellCheck={false}
         inputMode={numericOnly ? "numeric" : "text"}
         aria-label={ariaLabel}
+        aria-invalid={invalid || undefined}
         placeholder={placeholder}
         minLength={minLength}
         maxLength={maxLength}
         required={required}
         value={displayValue}
         onChange={(e) => handleChange(e.target.value)}
-        className={`h-10 w-full rounded-xl border border-stone-900/12 bg-white text-sm text-[#1C1C1E] placeholder:text-[#8E8E93] focus:border-[#1C1C1E]/40 focus:outline-none focus:ring-2 focus:ring-[#1C1C1E]/10 transition-colors ${
-          icon ? "pl-9" : "pl-3"
-        } ${allowToggleReveal ? "pr-10" : "pr-3"}`}
+        className={`h-10 w-full rounded-xl border bg-white text-sm text-[#1C1C1E] placeholder:text-[#8E8E93] focus:outline-none focus:ring-2 transition-colors ${
+          invalid
+            ? "border-rose-500 focus:border-rose-600 focus:ring-rose-500/15"
+            : "border-stone-900/12 focus:border-[#1C1C1E]/40 focus:ring-[#1C1C1E]/10"
+        } ${icon ? "pl-9" : "pl-3"} ${allowToggleReveal ? "pr-10" : "pr-3"}`}
       />
       {allowToggleReveal && (
         <button

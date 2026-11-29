@@ -127,6 +127,9 @@ export function AccountView({
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [pwError, setPwError] = useState<string | null>(null);
+  const [pwInvalidField, setPwInvalidField] = useState<"new" | "confirm" | "both" | null>(null);
+  const [pwNewShake, setPwNewShake] = useState(0);
+  const [pwConfirmShake, setPwConfirmShake] = useState(0);
   const [savingPw, setSavingPw] = useState(false);
   const [pwSaved, setPwSaved] = useState(false);
 
@@ -151,6 +154,9 @@ export function AccountView({
   const [pinInput, setPinInput] = useState("");
   const [pinConfirm, setPinConfirm] = useState("");
   const [pinError, setPinError] = useState<string | null>(null);
+  const [pinInvalidField, setPinInvalidField] = useState<"pin" | "confirm" | null>(null);
+  const [pinShake, setPinShake] = useState(0);
+  const [pinConfirmShake, setPinConfirmShake] = useState(0);
   const [pinSavedMsg, setPinSavedMsg] = useState<string | null>(null);
 
   const [biometricAvailable, setBiometricAvailable] = useState(false);
@@ -173,6 +179,7 @@ export function AccountView({
   const [exportingBackup, setExportingBackup] = useState(false);
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
   const [backupError, setBackupError] = useState<string | null>(null);
+  const [backupPwShake, setBackupPwShake] = useState(0);
 
   const [verifyBackupOpen, setVerifyBackupOpen] = useState(false);
   const [verifyBackupPass, setVerifyBackupPass] = useState("");
@@ -181,6 +188,7 @@ export function AccountView({
   const [verifyingBackup, setVerifyingBackup] = useState(false);
   const [verifiedBackup, setVerifiedBackup] = useState<KeeperBackupPayload | null>(null);
   const [verifyBackupError, setVerifyBackupError] = useState<string | null>(null);
+  const [verifyBackupShake, setVerifyBackupShake] = useState(0);
   const backupFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [confirmWipeSignOut, setConfirmWipeSignOut] = useState(false);
@@ -231,12 +239,17 @@ export function AccountView({
   const handleSavePin = async (e: FormEvent) => {
     e.preventDefault();
     setPinError(null);
+    setPinInvalidField(null);
     if (!/^\d{4}$/.test(pinInput)) {
-      setPinError("Enter a 4-digit numeric PIN.");
+      setPinError("Enter a 4-digit PIN.");
+      setPinInvalidField("pin");
+      setPinShake((c) => c + 1);
       return;
     }
     if (pinInput !== pinConfirm) {
       setPinError("PINs do not match.");
+      setPinInvalidField("confirm");
+      setPinConfirmShake((c) => c + 1);
       return;
     }
     const hashed = await hashPin(pinInput);
@@ -303,12 +316,17 @@ export function AccountView({
   const handleSavePassword = async (e: FormEvent) => {
     e.preventDefault();
     setPwError(null);
+    setPwInvalidField(null);
     if (newPassword.length < 6) {
       setPwError("Password must be at least 6 characters.");
+      setPwInvalidField("new");
+      setPwNewShake((c) => c + 1);
       return;
     }
     if (newPassword !== confirmPassword) {
       setPwError("Passwords do not match.");
+      setPwInvalidField("confirm");
+      setPwConfirmShake((c) => c + 1);
       return;
     }
     setSavingPw(true);
@@ -321,6 +339,9 @@ export function AccountView({
       setTimeout(() => setPwSaved(false), 2400);
     } catch (err) {
       setPwError(err instanceof Error ? err.message : "Could not update password.");
+      setPwInvalidField("both");
+      setPwNewShake((c) => c + 1);
+      setPwConfirmShake((c) => c + 1);
     } finally {
       setSavingPw(false);
     }
@@ -400,6 +421,7 @@ export function AccountView({
     setBackupMsg(null);
     if (backupPassphrase.trim().length < 6) {
       setBackupError("Use at least 6 characters for your backup password.");
+      setBackupPwShake((c) => c + 1);
       return;
     }
     setExportingBackup(true);
@@ -414,6 +436,7 @@ export function AccountView({
       setTimeout(() => setBackupMsg(null), 4000);
     } catch (err) {
       setBackupError(err instanceof Error ? err.message : "Could not create backup file.");
+      setBackupPwShake((c) => c + 1);
     } finally {
       setExportingBackup(false);
     }
@@ -444,6 +467,7 @@ export function AccountView({
     }
     if (!verifyBackupPass) {
       setVerifyBackupError("Enter the backup password.");
+      setVerifyBackupShake((c) => c + 1);
       return;
     }
     setVerifyingBackup(true);
@@ -451,7 +475,8 @@ export function AccountView({
       const payload = await decryptKeeperBackup(verifyBackupFileText, verifyBackupPass);
       setVerifiedBackup(payload);
     } catch {
-      setVerifyBackupError("Wrong backup password or unreadable backup file.");
+      setVerifyBackupError("Incorrect backup password. Please try again.");
+      setVerifyBackupShake((c) => c + 1);
     } finally {
       setVerifyingBackup(false);
     }
@@ -596,6 +621,7 @@ export function AccountView({
               onClick={() => {
                 setEditingPassword((prev) => !prev);
                 setPwError(null);
+                setPwInvalidField(null);
               }}
               className="inline-flex items-center gap-1.5 text-xs font-medium text-[#52525B] hover:text-[#1C1C1E] transition-colors cursor-pointer"
             >
@@ -615,30 +641,39 @@ export function AccountView({
               const pwMatches = newPassword.length >= 6 && newPassword === confirmPassword;
               return (
                 <form
+                  noValidate
                   onSubmit={(e) => void handleSavePassword(e)}
                   className="mt-2.5 rounded-xl border border-stone-900/[0.08] bg-[#F6F5F2] p-3.5 space-y-2.5"
                 >
                   <MaskedSecretInput
                     placeholder="New password (min. 6 characters)"
-                    minLength={6}
                     value={newPassword}
-                    onValueChange={setNewPassword}
+                    onValueChange={(v) => {
+                      setNewPassword(v);
+                      if (pwError) setPwError(null);
+                      if (pwInvalidField) setPwInvalidField(null);
+                    }}
                     icon={<KeyRound className="h-4 w-4" />}
-                    required
+                    invalid={pwInvalidField === "new" || pwInvalidField === "both"}
+                    shakeCount={pwNewShake}
                     ariaLabel="New password"
                   />
 
                   <MaskedSecretInput
                     placeholder="Repeat new password"
-                    minLength={6}
                     value={confirmPassword}
-                    onValueChange={setConfirmPassword}
+                    onValueChange={(v) => {
+                      setConfirmPassword(v);
+                      if (pwError) setPwError(null);
+                      if (pwInvalidField) setPwInvalidField(null);
+                    }}
                     icon={<KeyRound className="h-4 w-4" />}
-                    required
+                    invalid={pwInvalidField === "confirm" || pwInvalidField === "both"}
+                    shakeCount={pwConfirmShake}
                     ariaLabel="Repeat new password"
                   />
 
-                  {hasConfirm && (
+                  {hasConfirm && !pwError && (
                     <div
                       className={`flex items-center gap-1.5 text-xs font-medium ${
                         pwMatches ? "text-emerald-700" : "text-rose-700"
@@ -662,12 +697,17 @@ export function AccountView({
                     </div>
                   )}
 
-                  {pwError && <p className="text-xs font-medium text-rose-700">{pwError}</p>}
+                  {pwError && (
+                    <div className="flex items-center gap-1.5 text-xs font-medium text-rose-700">
+                      <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                      <span>{pwError}</span>
+                    </div>
+                  )}
 
                   <SoftButton
                     type="submit"
                     variant="filled"
-                    disabled={savingPw || !pwMatches}
+                    disabled={savingPw}
                     className="w-full !h-9 text-xs font-medium"
                   >
                     {savingPw ? "Updating..." : "Update password"}
@@ -904,6 +944,7 @@ export function AccountView({
                   onClick={() => {
                     setShowPinForm((v) => !v);
                     setPinError(null);
+                    setPinInvalidField(null);
                   }}
                   className="h-8 rounded-xl bg-[#1C1C1E] px-3 text-xs font-medium text-white hover:bg-[#2C2C30] cursor-pointer"
                 >
@@ -958,6 +999,7 @@ export function AccountView({
               const pinsMatch = /^\d{4}$/.test(pinInput) && pinInput === pinConfirm;
               return (
                 <form
+                  noValidate
                   onSubmit={(e) => void handleSavePin(e)}
                   className="rounded-xl bg-[#F6F5F2] p-3 space-y-2.5"
                 >
@@ -967,9 +1009,14 @@ export function AccountView({
                       maxLength={4}
                       placeholder="4-digit PIN"
                       value={pinInput}
-                      onValueChange={setPinInput}
+                      onValueChange={(v) => {
+                        setPinInput(v);
+                        if (pinError) setPinError(null);
+                        if (pinInvalidField) setPinInvalidField(null);
+                      }}
                       allowToggleReveal={false}
-                      required
+                      invalid={pinInvalidField === "pin"}
+                      shakeCount={pinShake}
                       ariaLabel="4-digit PIN"
                     />
                     <MaskedSecretInput
@@ -977,13 +1024,24 @@ export function AccountView({
                       maxLength={4}
                       placeholder="Repeat PIN"
                       value={pinConfirm}
-                      onValueChange={setPinConfirm}
+                      onValueChange={(v) => {
+                        setPinConfirm(v);
+                        if (v.length === 4 && /^\d{4}$/.test(pinInput) && v !== pinInput) {
+                          setPinError("PINs do not match.");
+                          setPinInvalidField("confirm");
+                          setPinConfirmShake((c) => c + 1);
+                        } else {
+                          if (pinError) setPinError(null);
+                          if (pinInvalidField) setPinInvalidField(null);
+                        }
+                      }}
                       allowToggleReveal={false}
-                      required
+                      invalid={pinInvalidField === "confirm"}
+                      shakeCount={pinConfirmShake}
                       ariaLabel="Repeat 4-digit PIN"
                     />
                   </div>
-                  {hasPinConfirm && (
+                  {hasPinConfirm && !pinError && (
                     <div
                       className={`flex items-center gap-1.5 text-xs font-medium ${
                         pinsMatch ? "text-emerald-700" : "text-rose-700"
@@ -1004,11 +1062,15 @@ export function AccountView({
                       )}
                     </div>
                   )}
-                  {pinError && <p className="text-xs font-medium text-rose-700">{pinError}</p>}
+                  {pinError && (
+                    <div className="flex items-center gap-1.5 text-xs font-medium text-rose-700">
+                      <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                      <span>{pinError}</span>
+                    </div>
+                  )}
                   <SoftButton
                     type="submit"
                     variant="filled"
-                    disabled={!pinsMatch}
                     className="w-full !h-10 text-xs font-medium"
                   >
                     Save 4-digit PIN
@@ -1239,17 +1301,24 @@ export function AccountView({
                       Save a password-locked copy of your house records to Downloads or Google Drive
                       for extra safety.
                     </p>
-                    <form onSubmit={(e) => void handleExportBackup(e)} className="space-y-2.5">
+                    <form noValidate onSubmit={(e) => void handleExportBackup(e)} className="space-y-2.5">
                       <MaskedSecretInput
                         placeholder="Backup password (min. 6 characters)"
-                        minLength={6}
                         value={backupPassphrase}
-                        onValueChange={setBackupPassphrase}
+                        onValueChange={(v) => {
+                          setBackupPassphrase(v);
+                          if (backupError) setBackupError(null);
+                        }}
                         icon={<Lock className="h-4 w-4" />}
+                        invalid={Boolean(backupError)}
+                        shakeCount={backupPwShake}
                         ariaLabel="Backup password"
                       />
                       {backupError && (
-                        <p className="text-xs font-medium text-rose-700">{backupError}</p>
+                        <div className="flex items-center gap-1.5 text-xs font-medium text-rose-700">
+                          <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                          <span>{backupError}</span>
+                        </div>
                       )}
                       {backupMsg && (
                         <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-700">
@@ -1260,7 +1329,7 @@ export function AccountView({
                       <SoftButton
                         type="submit"
                         variant="filled"
-                        disabled={exportingBackup || backupPassphrase.trim().length < 6}
+                        disabled={exportingBackup}
                         icon={<Download className="h-3.5 w-3.5" />}
                         className="w-full !h-10 text-xs font-medium"
                       >
@@ -1287,6 +1356,7 @@ export function AccountView({
 
                       {verifyBackupOpen && (
                         <form
+                          noValidate
                           onSubmit={(e) => void handleVerifyBackup(e)}
                           className="mt-2.5 rounded-xl border border-stone-900/[0.08] bg-white p-3 space-y-2.5"
                         >
@@ -1312,12 +1382,20 @@ export function AccountView({
                           <MaskedSecretInput
                             placeholder="Enter backup password"
                             value={verifyBackupPass}
-                            onValueChange={setVerifyBackupPass}
+                            onValueChange={(v) => {
+                              setVerifyBackupPass(v);
+                              if (verifyBackupError) setVerifyBackupError(null);
+                            }}
                             icon={<Lock className="h-4 w-4" />}
+                            invalid={Boolean(verifyBackupError) && Boolean(verifyBackupFileText)}
+                            shakeCount={verifyBackupShake}
                             ariaLabel="Backup password"
                           />
                           {verifyBackupError && (
-                            <p className="text-xs font-medium text-rose-700">{verifyBackupError}</p>
+                            <div className="flex items-center gap-1.5 text-xs font-medium text-rose-700">
+                              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                              <span>{verifyBackupError}</span>
+                            </div>
                           )}
                           {verifiedBackup && (
                             <div className="rounded-xl border border-emerald-700/20 bg-emerald-50/80 p-3 text-xs text-emerald-900 space-y-2.5">
@@ -1390,7 +1468,7 @@ export function AccountView({
                           )}
                           <SoftButton
                             type="submit"
-                            disabled={verifyingBackup || !verifyBackupFileText || !verifyBackupPass}
+                            disabled={verifyingBackup || !verifyBackupFileText}
                             className="w-full !h-9 text-xs font-medium"
                           >
                             {verifyingBackup ? "Checking..." : "Check backup"}

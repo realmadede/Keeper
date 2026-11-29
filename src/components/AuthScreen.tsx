@@ -73,13 +73,33 @@ export function AuthScreen({
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [legalDoc, setLegalDoc] = useState<LegalDocType | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [errorDismissed, setErrorDismissed] = useState(false);
   const [resetSent, setResetSent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [googleSubmitting, setGoogleSubmitting] = useState(false);
   const [gisReady, setGisReady] = useState(false);
   const [lastAuthMethod] = useState(() => getLastAuthMethod());
+  const [passwordInvalid, setPasswordInvalid] = useState(false);
+  const [confirmInvalid, setConfirmInvalid] = useState(false);
   const googleBtnRef = useRef<HTMLDivElement | null>(null);
+  const passwordWrapRef = useRef<HTMLDivElement | null>(null);
+  const confirmWrapRef = useRef<HTMLDivElement | null>(null);
   const useGis = Boolean(GOOGLE_CLIENT_ID && onSignInWithGoogleIdToken);
+
+  const shakeField = (el: HTMLElement | null) => {
+    if (el) {
+      el.classList.remove("keeper-shake");
+      void el.offsetWidth;
+      el.classList.add("keeper-shake");
+    }
+    try {
+      if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+        navigator.vibrate([30, 25, 30]);
+      }
+    } catch {
+      // Ignore unsupported vibration environments
+    }
+  };
 
   useEffect(() => {
     if (!useGis || passwordRecoveryMode || mode === "forgot" || !onSignInWithGoogleIdToken) {
@@ -106,6 +126,7 @@ export function AuthScreen({
               return;
             }
             setLocalError(null);
+            setErrorDismissed(false);
             setGoogleSubmitting(true);
             void onSignInWithGoogleIdToken(response.credential, rawNonce)
               .catch(() => {
@@ -139,6 +160,7 @@ export function AuthScreen({
 
   const handleGoogleAuth = async () => {
     setLocalError(null);
+    setErrorDismissed(false);
     if (mode === "signup" && !acceptedTerms) {
       setLocalError("Please agree to the Terms of Service and Privacy Policy first.");
       return;
@@ -161,6 +183,9 @@ export function AuthScreen({
   const handleModeChange = (next: string) => {
     setMode(next as "signin" | "signup");
     setLocalError(null);
+    setErrorDismissed(true);
+    setPasswordInvalid(false);
+    setConfirmInvalid(false);
     setResetSent(false);
     setConfirmPassword("");
     setShowPassword(false);
@@ -170,17 +195,29 @@ export function AuthScreen({
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setLocalError(null);
+    setErrorDismissed(false);
+    setPasswordInvalid(false);
+    setConfirmInvalid(false);
 
     if (passwordRecoveryMode) {
+      if (password.length < 6) {
+        setLocalError("Password must be at least 6 characters.");
+        setPasswordInvalid(true);
+        shakeField(passwordWrapRef.current);
+        return;
+      }
       if (password !== confirmPassword) {
         setLocalError("Passwords do not match. Please type your new password again.");
+        setConfirmInvalid(true);
+        shakeField(confirmWrapRef.current);
         return;
       }
       setSubmitting(true);
       try {
         await onUpdatePassword(password);
       } catch {
-        // Error surfaced via store
+        setPasswordInvalid(true);
+        shakeField(passwordWrapRef.current);
       } finally {
         setSubmitting(false);
       }
@@ -200,8 +237,17 @@ export function AuthScreen({
       return;
     }
 
+    if (mode === "signup" && password.length < 6) {
+      setLocalError("Password must be at least 6 characters.");
+      setPasswordInvalid(true);
+      shakeField(passwordWrapRef.current);
+      return;
+    }
+
     if (mode === "signup" && password !== confirmPassword) {
       setLocalError("Passwords do not match. Please type your chosen password again.");
+      setConfirmInvalid(true);
+      shakeField(confirmWrapRef.current);
       return;
     }
 
@@ -217,14 +263,27 @@ export function AuthScreen({
       } else {
         await onSignUp(fullName, email, password);
       }
-    } catch {
-      // Error surfaced via store
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "";
+      if (mode === "signin") {
+        if (/invalid login credentials|invalid credentials|wrong password|incorrect/i.test(msg)) {
+          setLocalError("Incorrect email or password. Please try again.");
+          setPasswordInvalid(true);
+          shakeField(passwordWrapRef.current);
+        } else if (/password/i.test(msg)) {
+          setPasswordInvalid(true);
+          shakeField(passwordWrapRef.current);
+        }
+      } else if (/password/i.test(msg)) {
+        setPasswordInvalid(true);
+        shakeField(passwordWrapRef.current);
+      }
     } finally {
       setSubmitting(false);
     }
   };
 
-  const displayedError = localError ?? error;
+  const displayedError = localError ?? (errorDismissed ? null : error);
 
   return (
     <div className="min-h-dvh flex flex-col items-center justify-center px-4 py-10">
@@ -326,7 +385,12 @@ export function AuthScreen({
                   type="email"
                   placeholder="you@example.com"
                   value={email}
-                  onValueChange={setEmail}
+                  onValueChange={(v) => {
+                    setEmail(v);
+                    if (localError) setLocalError(null);
+                    if (!errorDismissed) setErrorDismissed(true);
+                    if (passwordInvalid) setPasswordInvalid(false);
+                  }}
                   icon={<Mail className="h-4 w-4" />}
                   required
                 />
@@ -345,6 +409,8 @@ export function AuthScreen({
                       onClick={() => {
                         setMode("forgot");
                         setLocalError(null);
+                        setPasswordInvalid(false);
+                        setConfirmInvalid(false);
                         setResetSent(false);
                       }}
                       className="text-xs font-medium text-[#52525B] hover:text-[#1C1C1E] transition-colors cursor-pointer"
@@ -353,7 +419,15 @@ export function AuthScreen({
                     </button>
                   )}
                 </div>
-                <div className="relative">
+                <div
+                  ref={passwordWrapRef}
+                  onAnimationEnd={(e) => {
+                    if (e.animationName === "keeper-pin-shake") {
+                      e.currentTarget.classList.remove("keeper-shake");
+                    }
+                  }}
+                  className="relative"
+                >
                   <SoftInput
                     type={showPassword ? "text" : "password"}
                     placeholder={
@@ -361,14 +435,20 @@ export function AuthScreen({
                         ? "Min. 6 characters"
                         : "Password"
                     }
-                    minLength={6}
                     value={password}
+                    aria-invalid={passwordInvalid || undefined}
                     onValueChange={(v) => {
                       setPassword(v);
                       if (localError) setLocalError(null);
+                      if (!errorDismissed) setErrorDismissed(true);
+                      if (passwordInvalid) setPasswordInvalid(false);
                     }}
-                    icon={<KeyRound className="h-4 w-4" />}
-                    className="!pr-11"
+                    icon={<KeyRound className={`h-4 w-4 ${passwordInvalid ? "text-rose-500" : ""}`} />}
+                    className={`!pr-11 ${
+                      passwordInvalid
+                        ? "!border-rose-500 focus-within:!border-rose-600 focus-within:!ring-rose-500/15"
+                        : ""
+                    }`}
                     required
                   />
                   <button
@@ -399,18 +479,32 @@ export function AuthScreen({
                     <span className="text-xs font-medium text-rose-700">Does not match</span>
                   )}
                 </div>
-                <div className="relative">
+                <div
+                  ref={confirmWrapRef}
+                  onAnimationEnd={(e) => {
+                    if (e.animationName === "keeper-pin-shake") {
+                      e.currentTarget.classList.remove("keeper-shake");
+                    }
+                  }}
+                  className="relative"
+                >
                   <SoftInput
                     type={showConfirmPassword ? "text" : "password"}
                     placeholder="Repeat password"
-                    minLength={6}
                     value={confirmPassword}
+                    aria-invalid={confirmInvalid || undefined}
                     onValueChange={(v) => {
                       setConfirmPassword(v);
                       if (localError) setLocalError(null);
+                      if (!errorDismissed) setErrorDismissed(true);
+                      if (confirmInvalid) setConfirmInvalid(false);
                     }}
-                    icon={<KeyRound className="h-4 w-4" />}
-                    className="!pr-11"
+                    icon={<KeyRound className={`h-4 w-4 ${confirmInvalid ? "text-rose-500" : ""}`} />}
+                    className={`!pr-11 ${
+                      confirmInvalid
+                        ? "!border-rose-500 focus-within:!border-rose-600 focus-within:!ring-rose-500/15"
+                        : ""
+                    }`}
                     required
                   />
                   <button
