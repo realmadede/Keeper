@@ -97,6 +97,7 @@ export function PinLockScreen({ expectedHash, onUnlock }: PinLockScreenProps) {
   const [error, setError] = useState(false);
   const [canUseBiometric, setCanUseBiometric] = useState(false);
   const hideTimerRef = useRef<number | null>(null);
+  const pillRef = useRef<HTMLDivElement | null>(null);
 
   const triggerBiometric = useCallback(async () => {
     const ok = await verifyBiometricIdentity();
@@ -162,6 +163,12 @@ export function PinLockScreen({ expectedHash, onUnlock }: PinLockScreenProps) {
       } else {
         triggerHaptic([35, 30, 35]);
         setError(true);
+        const pillEl = pillRef.current;
+        if (pillEl) {
+          pillEl.classList.remove("keeper-pin-shake");
+          void pillEl.offsetWidth;
+          pillEl.classList.add("keeper-pin-shake");
+        }
         setTimeout(() => {
           setDigits("");
           setRevealedIndex(null);
@@ -206,7 +213,15 @@ export function PinLockScreen({ expectedHash, onUnlock }: PinLockScreenProps) {
         </div>
 
         {/* 4 Clean Circular Dots inside a Single Subtle Glisse Pill */}
-        <div className={`mt-5 flex justify-center ${error ? "keeper-pin-shake" : ""}`}>
+        <div
+          ref={pillRef}
+          onAnimationEnd={(e) => {
+            if (e.animationName === "keeper-pin-shake") {
+              e.currentTarget.classList.remove("keeper-pin-shake");
+            }
+          }}
+          className="mt-5 flex justify-center"
+        >
           <Glass className="inline-flex h-12 items-center justify-center gap-5 rounded-full px-7">
             {[0, 1, 2, 3].map((idx) => {
               const filled = idx < digits.length;
