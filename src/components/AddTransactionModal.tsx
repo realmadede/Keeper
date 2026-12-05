@@ -1,7 +1,7 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { Button, Glass } from "glisse";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Check, FileText, X } from "lucide-react";
 import type { TransactionInput } from "../hooks/useKeeperStore";
+import { computeFrequentExpenses } from "../lib/analytics";
 import { formatTZS, getInitials, toISODate } from "../lib/format";
 import {
   EXPENSE_CATEGORIES,
@@ -28,6 +28,7 @@ interface AddTransactionModalProps {
   initialType?: TransactionType;
   prefillDraft?: TransactionPrefill | null;
   members: HouseholdMember[];
+  transactions?: Transaction[];
   currentUserId: string;
   editingTransaction?: Transaction | null;
   onClose: () => void;
@@ -46,6 +47,7 @@ export function AddTransactionModal({
   initialType = "expense",
   prefillDraft,
   members,
+  transactions = [],
   currentUserId,
   editingTransaction,
   onClose,
@@ -63,6 +65,10 @@ export function AddTransactionModal({
   const [formError, setFormError] = useState<string | null>(null);
 
   const isEditing = Boolean(editingTransaction);
+  const frequentExpenses = useMemo(
+    () => computeFrequentExpenses(transactions, 4),
+    [transactions],
+  );
   const parsedPreview = Number(amount.replace(/,/g, "").trim());
   const hasValidPreview = Number.isFinite(parsedPreview) && parsedPreview > 0;
 
@@ -151,13 +157,13 @@ export function AddTransactionModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/35 p-3 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/35 backdrop-blur-xs p-3 sm:p-4"
       onClick={onClose}
     >
-      <Glass
+      <div
         role="dialog"
         aria-modal="true"
-        className="w-full max-w-[430px] max-h-[90dvh] overflow-y-auto no-scrollbar rounded-[28px] p-5 shadow-2xl"
+        className="w-full max-w-[430px] max-h-[90dvh] overflow-y-auto no-scrollbar rounded-[20px] border border-stone-900/10 bg-white/95 p-5 shadow-2xl backdrop-blur-md"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4">
@@ -171,13 +177,14 @@ export function AddTransactionModal({
                 : "Syncs immediately to all household members"}
             </p>
           </div>
-          <Button
+          <button
             type="button"
             aria-label="Close"
             onClick={onClose}
-            icon={<X className="h-4 w-4 text-[#52525B]" />}
-            className="!h-9 !w-9 shrink-0"
-          />
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-stone-900/10 bg-white text-[#52525B] hover:bg-stone-50 hover:text-[#1C1C1E] transition-colors cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
 
         {/* Placed outside <form> with SoftSegmented so switching responds in 0ms */}
@@ -193,6 +200,48 @@ export function AddTransactionModal({
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+          {/* Quick-Pick Frequent Household Expenses (2-tap logging) */}
+          {!isEditing && type === "expense" && !prefillDraft && frequentExpenses.length > 0 && (
+            <div>
+              <label className="block text-xs font-medium text-[#52525B] mb-1.5">
+                Quick picks
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {frequentExpenses.map((pick) => {
+                  const selected =
+                    description.trim().toLowerCase() === pick.description.toLowerCase() &&
+                    Number(amount) === pick.amount;
+                  return (
+                    <button
+                      key={pick.description.toLowerCase()}
+                      type="button"
+                      onClick={() => {
+                        setAmount(String(pick.amount));
+                        setCategory(pick.category);
+                        setDescription(pick.description);
+                        setFormError(null);
+                      }}
+                      className={`inline-flex max-w-full items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                        selected
+                          ? "border-[#1C1C1E] bg-[#1C1C1E] text-white"
+                          : "border-stone-900/10 bg-[#F6F5F2] text-[#1C1C1E] hover:bg-stone-200/60"
+                      }`}
+                    >
+                      <span className="truncate max-w-[130px]">{pick.description}</span>
+                      <span
+                        className={`shrink-0 font-mono text-[11px] tabular-nums ${
+                          selected ? "text-stone-300" : "text-[#8F703F]"
+                        }`}
+                      >
+                        {pick.amount.toLocaleString("en-US")}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* TZS Amount with Live Formatted Preview */}
           <div>
             <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -374,7 +423,7 @@ export function AddTransactionModal({
                     : "Record expense"}
           </SoftButton>
         </form>
-      </Glass>
+      </div>
     </div>
   );
 }

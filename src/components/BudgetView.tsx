@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import {
   AlertTriangle,
+  Bell,
   Calendar,
   CalendarClock,
   Check,
@@ -25,6 +26,7 @@ import {
   evaluateSurplusPlan,
   getBoostForWeek,
 } from "../lib/overspendPlan";
+import { sendRoommateNudge } from "../lib/pushNotifications";
 import {
   EXPENSE_CATEGORIES,
   type BillPaymentRecord,
@@ -146,7 +148,17 @@ export function BudgetView({
   const [saving, setSaving] = useState(false);
   const [savedToast, setSavedToast] = useState(false);
   const [copiedSummary, setCopiedSummary] = useState(false);
-  const [remindedUserId, setRemindedUserId] = useState<string | null>(null);
+  const [remindingUserId, setRemindingUserId] = useState<string | null>(null);
+  const [remindedStatus, setRemindedStatus] = useState<{
+    userId: string;
+    label: string;
+    tone: "sent" | "muted";
+  } | null>(null);
+  const [remindingBillId, setRemindingBillId] = useState<string | null>(null);
+  const [billRemindedStatus, setBillRemindedStatus] = useState<{
+    billId: string;
+    label: string;
+  } | null>(null);
 
   // Add Need form
   const [needTitle, setNeedTitle] = useState("");
@@ -409,6 +421,35 @@ export function BudgetView({
     remainingDue: number,
     priorShortfall: number,
   ) => {
+    const showMemberFeedback = (label: string, tone: "sent" | "muted" = "sent") => {
+      setRemindedStatus({ userId, label, tone });
+      setTimeout(() => {
+        setRemindedStatus((prev) => (prev?.userId === userId ? null : prev));
+      }, 2600);
+    };
+
+    if (userId !== currentUserId && household.id) {
+      setRemindingUserId(userId);
+      try {
+        const res = await sendRoommateNudge({
+          householdId: household.id,
+          targetUserId: userId,
+          kind: "contribution",
+          amount: remainingDue,
+        });
+        if (res === "sent") {
+          showMemberFeedback("Sent", "sent");
+          return;
+        }
+        if (res === "rate_limited") {
+          showMemberFeedback("Sent today", "muted");
+          return;
+        }
+      } finally {
+        setRemindingUserId(null);
+      }
+    }
+
     const firstName = fullName.split(" ")[0];
     const extra =
       priorShortfall > 0
@@ -421,10 +462,60 @@ export function BudgetView({
         return;
       }
       await navigator.clipboard.writeText(text);
-      setRemindedUserId(userId);
-      setTimeout(() => setRemindedUserId(null), 2200);
+      showMemberFeedback("Copied", "muted");
     } catch {
       // User cancelled share or clipboard blocked
+    }
+  };
+
+  const handleRemindBillPaybacks = async (
+    bill: RecurringBill,
+    unpaidMembers: HouseholdMember[],
+    shareAmount: number,
+  ) => {
+    const targets = unpaidMembers.filter((m) => m.user_id !== currentUserId);
+    if (targets.length === 0 || shareAmount <= 0) return;
+
+    const showBillFeedback = (label: string) => {
+      setBillRemindedStatus({ billId: bill.id, label });
+      setTimeout(() => {
+        setBillRemindedStatus((prev) => (prev?.billId === bill.id ? null : prev));
+      }, 2600);
+    };
+
+    setRemindingBillId(bill.id);
+    try {
+      let sentCount = 0;
+      let rateLimitedCount = 0;
+      for (const m of targets) {
+        const res = await sendRoommateNudge({
+          householdId: household.id,
+          targetUserId: m.user_id,
+          kind: "bill_payback",
+          amount: shareAmount,
+          billTitle: bill.title,
+        });
+        if (res === "sent") sentCount += 1;
+        else if (res === "rate_limited") rateLimitedCount += 1;
+      }
+      if (sentCount > 0) {
+        showBillFeedback(sentCount === 1 ? "Reminder sent" : `Sent to ${sentCount}`);
+        return;
+      }
+      if (rateLimitedCount > 0) {
+        showBillFeedback("Reminded today");
+        return;
+      }
+      const names = targets.map((m) => m.profile.full_name.split(" ")[0]).join(", ");
+      const text = `Hi ${names}, friendly Keeper reminder for ${bill.title}: ${formatTZS(shareAmount)} share pending.`;
+      try {
+        await navigator.clipboard.writeText(text);
+        showBillFeedback("Copied");
+      } catch {
+        // Ignore clipboard errors
+      }
+    } finally {
+      setRemindingBillId(null);
     }
   };
 
@@ -1177,7 +1268,9 @@ export function BudgetView({
                       )
                     : 0;
                 const displayedContributed = status.contributedThisWeek + appliedCarryOver;
-                const reminded = remindedUserId === status.member.user_id;
+                const memberRemindState =
+                  remindedStatus?.userId === status.member.user_id ? remindedStatus : null;
+                const isSendingRemind = remindingUserId === status.member.user_id;
                 return (
                   <div key={status.member.user_id} className="py-3 first:pt-1 last:pb-0">
                     <div className="flex items-start justify-between gap-2 mb-2">
@@ -1267,6 +1360,7 @@ export function BudgetView({
                         {!done && effectiveRemainingDue > 0 && (
                           <button
                             type="button"
+                            disabled={isSendingRemind}
                             onClick={() =>
                               void handleRemindMember(
                                 status.member.user_id,
@@ -1275,9 +1369,20 @@ export function BudgetView({
                                 status.priorShortfall,
                               )
                             }
-                            className="rounded-md bg-[#F6F5F2] border border-stone-900/10 px-2 py-0.5 text-[11px] font-medium text-[#1C1C1E] hover:bg-stone-200/60 transition-colors cursor-pointer"
+                            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-50 cursor-pointer ${
+                              memberRemindState?.tone === "sent"
+                                ? "border-emerald-700/25 bg-emerald-50 text-emerald-700"
+                                : "border-stone-900/10 bg-[#F6F5F2] text-[#1C1C1E] hover:bg-stone-200/60"
+                            }`}
                           >
-                            {reminded ? "Copied" : "Remind"}
+                            <Bell className="h-3 w-3" />
+                            <span>
+                              {isSendingRemind
+                                ? "Sending..."
+                                : memberRemindState
+                                  ? memberRemindState.label
+                                  : "Remind"}
+                            </span>
                           </button>
                         )}
                       </div>
@@ -1797,41 +1902,70 @@ export function BudgetView({
                     {status.isPaidThisMonth &&
                       paidMode === "single" &&
                       billRemainder > 0 &&
-                      otherMembers.length > 0 && (
-                        <div className="pl-8 space-y-1.5">
-                          <div className="flex items-center justify-between text-[11px] text-[#8E8E93]">
-                            <span>
-                              {allOthersSettled
-                                ? `Everyone paid back ${payerMember?.profile.full_name.split(" ")[0] ?? "payer"}`
-                                : `Tap as each roommate pays ${formatTZS(perMemberShare)} back`}
-                            </span>
-                            {allOthersSettled && (
-                              <span className="font-medium text-emerald-700">All settled</span>
-                            )}
-                          </div>
-                          <div className="flex flex-wrap gap-1.5">
-                            {otherMembers.map((m) => {
-                              const isSettled = settledSet.has(m.user_id);
-                              const firstName = m.profile.full_name.split(" ")[0];
-                              return (
+                      otherMembers.length > 0 && (() => {
+                        const unpaidOthers = otherMembers.filter((m) => !settledSet.has(m.user_id));
+                        const remindableOthers = unpaidOthers.filter(
+                          (m) => m.user_id !== currentUserId,
+                        );
+                        const billRemindLabel =
+                          billRemindedStatus?.billId === bill.id ? billRemindedStatus.label : null;
+                        const isRemindingThisBill = remindingBillId === bill.id;
+                        return (
+                          <div className="pl-8 space-y-1.5">
+                            <div className="flex items-center justify-between gap-2 text-[11px] text-[#8E8E93]">
+                              <span>
+                                {allOthersSettled
+                                  ? `Everyone paid back ${payerMember?.profile.full_name.split(" ")[0] ?? "payer"}`
+                                  : `Tap as each roommate pays ${formatTZS(perMemberShare)} back`}
+                              </span>
+                              {allOthersSettled ? (
+                                <span className="font-medium text-emerald-700">All settled</span>
+                              ) : remindableOthers.length > 0 ? (
                                 <button
-                                  key={m.user_id}
                                   type="button"
-                                  onClick={() => void onToggleBillMemberSettled(bill.id, m.user_id)}
-                                  className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
-                                    isSettled
-                                      ? "border-emerald-700/20 bg-emerald-50 text-emerald-700"
-                                      : "border-stone-900/10 bg-[#F6F5F2] text-[#52525B] hover:border-stone-900/25"
-                                  }`}
+                                  disabled={isRemindingThisBill}
+                                  onClick={() =>
+                                    void handleRemindBillPaybacks(
+                                      bill,
+                                      remindableOthers,
+                                      perMemberShare,
+                                    )
+                                  }
+                                  className="inline-flex shrink-0 items-center gap-1 rounded-md border border-stone-900/10 bg-[#F6F5F2] px-2 py-0.5 text-[11px] font-medium text-[#1C1C1E] hover:bg-stone-200/60 disabled:opacity-50 transition-colors cursor-pointer"
                                 >
-                                  {isSettled && <Check className="h-3 w-3" strokeWidth={2.5} />}
-                                  <span>{firstName}</span>
+                                  <Bell className="h-3 w-3" />
+                                  <span>
+                                    {isRemindingThisBill
+                                      ? "Sending..."
+                                      : billRemindLabel ?? "Remind"}
+                                  </span>
                                 </button>
-                              );
-                            })}
+                              ) : null}
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {otherMembers.map((m) => {
+                                const isSettled = settledSet.has(m.user_id);
+                                const firstName = m.profile.full_name.split(" ")[0];
+                                return (
+                                  <button
+                                    key={m.user_id}
+                                    type="button"
+                                    onClick={() => void onToggleBillMemberSettled(bill.id, m.user_id)}
+                                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                                      isSettled
+                                        ? "border-emerald-700/20 bg-emerald-50 text-emerald-700"
+                                        : "border-stone-900/10 bg-[#F6F5F2] text-[#52525B] hover:border-stone-900/25"
+                                    }`}
+                                  >
+                                    {isSettled && <Check className="h-3 w-3" strokeWidth={2.5} />}
+                                    <span>{firstName}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
                           </div>
-                        </div>
-                      )}
+                        );
+                      })()}
 
                     <div className="flex items-center justify-between gap-2 pl-8">
                       <div className="flex flex-wrap items-center gap-2">
