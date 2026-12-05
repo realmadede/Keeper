@@ -1,4 +1,3 @@
-import { Glass } from "glisse";
 import { CheckCircle2, ShieldCheck, Sparkles, Wifi } from "lucide-react";
 import { APP_VERSION } from "../lib/appUpdater";
 import { KeeperLogo } from "./KeeperLogo";
@@ -19,10 +18,10 @@ export function WelcomeVersionModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/40 px-5 py-8">
-      <Glass
+      <div
         role="dialog"
         aria-modal="true"
-        className="w-full max-w-[380px] rounded-[28px] p-6 shadow-[0_20px_50px_rgba(28,28,30,0.22)] space-y-5"
+        className="keeper-glass w-full max-w-[380px] rounded-[28px] p-6 shadow-[0_20px_50px_rgba(28,28,30,0.22)] space-y-5"
       >
         <div className="flex items-center justify-between">
           <KeeperLogo size={42} />
@@ -69,7 +68,7 @@ export function WelcomeVersionModal({
         >
           {isUpgrade ? "Continue" : "Start using Keeper"}
         </button>
-      </Glass>
+      </div>
     </div>
   );
 }

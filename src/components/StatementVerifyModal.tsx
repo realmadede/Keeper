@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { Button, Glass } from "glisse";
 import {
   AlertTriangle,
   Camera,
@@ -247,10 +246,10 @@ export function StatementVerifyModal({
       className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-stone-900/40 p-3 sm:p-4"
       onClick={onClose}
     >
-      <Glass
+      <div
         role="dialog"
         aria-modal="true"
-        className="w-full max-w-[430px] max-h-[90dvh] overflow-y-auto no-scrollbar rounded-[28px] p-5 shadow-2xl space-y-4"
+        className="keeper-glass w-full max-w-[430px] max-h-[90dvh] overflow-y-auto no-scrollbar rounded-[28px] p-5 shadow-2xl space-y-4"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-2">
@@ -260,13 +259,14 @@ export function StatementVerifyModal({
               Scan the QR code or check against {householdName} records
             </p>
           </div>
-          <Button
+          <button
             type="button"
             aria-label="Close"
             onClick={onClose}
-            icon={<X className="h-4 w-4 text-[#52525B]" />}
-            className="!h-9 !w-9 shrink-0"
-          />
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-stone-900/10 bg-white text-[#52525B] hover:bg-stone-50 hover:text-[#1C1C1E] transition-colors cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
 
         {/* Fast Built-In Camera Scanner + Screenshot / Image Scanner */}
@@ -475,7 +475,7 @@ export function StatementVerifyModal({
             </div>
           </div>
         )}
-      </Glass>
+      </div>
     </div>
   );
 }

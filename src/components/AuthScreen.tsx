@@ -253,7 +253,7 @@ export function AuthScreen({
           )}
         </div>
 
-        <div className="rounded-[20px] border border-stone-900/[0.08] bg-white/95 p-5 shadow-[0_8px_28px_rgba(28,28,30,0.06)] backdrop-blur-md">
+        <div className="keeper-glass rounded-[20px] p-5 shadow-[0_8px_28px_rgba(28,28,30,0.06)]">
           {passwordRecoveryMode ? (
             <div className="mb-4">
               <h2 className="text-base font-semibold text-[#1C1C1E]">Set new password</h2>
