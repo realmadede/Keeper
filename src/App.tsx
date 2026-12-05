@@ -653,6 +653,47 @@ export function App() {
     return detach;
   }, [showToast, store.isDemoMode, store.profile?.id]);
 
+  useEffect(() => {
+    if (!store.household?.id) return;
+    setInboxLastReadAt(getInboxLastReadAt(store.household.id));
+  }, [store.household?.id]);
+
+  const inbox = useMemo(
+    () =>
+      buildHouseholdInbox({
+        currentUserId: store.profile?.id ?? "",
+        transactions: store.transactions,
+        bills: store.bills,
+        needs: store.needs,
+        activityLogs: store.activityLogs,
+        members: store.members,
+        lastReadAtMs: inboxLastReadAt,
+      }),
+    [
+      inboxLastReadAt,
+      store.activityLogs,
+      store.bills,
+      store.members,
+      store.needs,
+      store.profile?.id,
+      store.transactions,
+    ],
+  );
+
+  const handleMarkInboxRead = useCallback(() => {
+    if (!store.household?.id) return;
+    setInboxLastReadAt(markInboxRead(store.household.id));
+  }, [store.household?.id]);
+
+  const handleSelectInboxItem = (item: InboxItem) => {
+    setInboxOpen(false);
+    handleMarkInboxRead();
+    if (item.budgetSubTab) {
+      setBudgetSubTab(item.budgetSubTab);
+    }
+    handleSelectTab(item.tab);
+  };
+
   const handleOpenAdd = (initialType: TransactionType = "expense") => {
     setEditingTx(null);
     setPrefillDraft(null);
@@ -841,47 +882,6 @@ export function App() {
   ];
 
   const isBrandNewHouse = store.transactions.length === 0;
-
-  useEffect(() => {
-    if (!store.household?.id) return;
-    setInboxLastReadAt(getInboxLastReadAt(store.household.id));
-  }, [store.household?.id]);
-
-  const inbox = useMemo(
-    () =>
-      buildHouseholdInbox({
-        currentUserId: store.profile?.id ?? "",
-        transactions: store.transactions,
-        bills: store.bills,
-        needs: store.needs,
-        activityLogs: store.activityLogs,
-        members: store.members,
-        lastReadAtMs: inboxLastReadAt,
-      }),
-    [
-      inboxLastReadAt,
-      store.activityLogs,
-      store.bills,
-      store.members,
-      store.needs,
-      store.profile?.id,
-      store.transactions,
-    ],
-  );
-
-  const handleMarkInboxRead = useCallback(() => {
-    if (!store.household?.id) return;
-    setInboxLastReadAt(markInboxRead(store.household.id));
-  }, [store.household?.id]);
-
-  const handleSelectInboxItem = (item: InboxItem) => {
-    setInboxOpen(false);
-    handleMarkInboxRead();
-    if (item.budgetSubTab) {
-      setBudgetSubTab(item.budgetSubTab);
-    }
-    handleSelectTab(item.tab);
-  };
 
   return (
     <div className="h-dvh overflow-hidden flex flex-col">
