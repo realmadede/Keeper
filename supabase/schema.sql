@@ -1033,3 +1033,91 @@ create policy "Household members can insert activity logs"
         and hm.user_id = auth.uid()
     )
   );
+
+-- Remote Push Notifications (Firebase Cloud Messaging + pg_net + pg_cron)
+create extension if not exists pg_cron with schema pg_catalog;
+create extension if not exists pg_net;
+
+create schema if not exists private;
+revoke all on schema private from public, anon, authenticated;
+grant usage on schema private to postgres, service_role;
+
+create table if not exists public.device_push_tokens (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  token text not null check (char_length(trim(token)) between 16 and 512),
+  platform text not null default 'android' check (platform in ('android', 'ios', 'web')),
+  updated_at timestamptz not null default now(),
+  unique (user_id, token)
+);
+
+create index if not exists idx_device_push_tokens_user_id
+  on public.device_push_tokens (user_id);
+
+alter table public.device_push_tokens enable row level security;
+
+drop policy if exists "Users can view own push tokens" on public.device_push_tokens;
+create policy "Users can view own push tokens"
+  on public.device_push_tokens for select
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can insert own push tokens" on public.device_push_tokens;
+create policy "Users can insert own push tokens"
+  on public.device_push_tokens for insert
+  to authenticated
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can update own push tokens" on public.device_push_tokens;
+create policy "Users can update own push tokens"
+  on public.device_push_tokens for update
+  to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can delete own push tokens" on public.device_push_tokens;
+create policy "Users can delete own push tokens"
+  on public.device_push_tokens for delete
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
+create table if not exists public.push_reminder_log (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references public.households(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  week_start_iso text not null check (week_start_iso ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'),
+  reminder_day int not null check (reminder_day between 0 and 6),
+  sent_at timestamptz not null default now(),
+  unique (household_id, user_id, week_start_iso, reminder_day)
+);
+
+create index if not exists idx_push_reminder_log_lookup
+  on public.push_reminder_log (household_id, week_start_iso);
+
+alter table public.push_reminder_log enable row level security;
+revoke all on public.push_reminder_log from public, anon, authenticated;
+grant select, insert, delete on public.push_reminder_log to service_role;
+
+drop policy if exists "Service role manages push reminder logs" on public.push_reminder_log;
+create policy "Service role manages push reminder logs"
+  on public.push_reminder_log for all
+  to service_role
+  using (true)
+  with check (true);
+
+create table if not exists public.push_dispatch_config (
+  id int primary key check (id = 1),
+  project_url text not null,
+  hook_secret text not null,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.push_dispatch_config enable row level security;
+revoke all on public.push_dispatch_config from public, anon, authenticated;
+grant select on public.push_dispatch_config to service_role;
+
+drop policy if exists "Service role reads push dispatch config" on public.push_dispatch_config;
+create policy "Service role reads push dispatch config"
+  on public.push_dispatch_config for select
+  to service_role
+  using (true);

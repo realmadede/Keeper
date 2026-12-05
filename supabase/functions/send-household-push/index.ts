@@ -1,0 +1,228 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "jsr:@supabase/supabase-js@2";
+import {
+  formatTZS,
+  parseFirebaseServiceAccount,
+  sendFcmMessages,
+  verifyPushWebhookSecret,
+} from "../_shared/fcm.ts";
+
+interface PushEventPayload {
+  table?: string;
+  event?: "INSERT" | "UPDATE";
+  actor_id?: string | null;
+  record?: Record<string, unknown> | null;
+  old_record?: Record<string, unknown> | null;
+}
+
+function buildMessage(
+  payload: PushEventPayload,
+  actorFirstName: string,
+): { title: string; body: string; tab: string } | null {
+  const { table, event, record, old_record } = payload;
+  if (!record || !table || !event) return null;
+
+  if (table === "transactions") {
+    const amount = Number(record.amount) || 0;
+    const desc = String(record.description || "Household entry").trim();
+    const txType = String(record.type || "expense");
+    if (event === "UPDATE") {
+      return {
+        title: "Entry edited",
+        body: `${actorFirstName} updated ${desc} (${formatTZS(amount)})`,
+        tab: "ledger",
+      };
+    }
+    if (txType === "contribution") {
+      return {
+        title: "New contribution",
+        body: `${actorFirstName} added ${formatTZS(amount)} · ${desc}`,
+        tab: "ledger",
+      };
+    }
+    return {
+      title: "New expense",
+      body: `${actorFirstName} recorded ${formatTZS(amount)} · ${desc}`,
+      tab: "ledger",
+    };
+  }
+
+  if (table === "household_needs") {
+    const itemTitle = String(record.title || "House item").trim();
+    if (event === "INSERT") {
+      const est = Number(record.estimated_amount) || 0;
+      return {
+        title: "New house need",
+        body:
+          est > 0
+            ? `${actorFirstName} added ${itemTitle} (Est. ${formatTZS(est)})`
+            : `${actorFirstName} added ${itemTitle}`,
+        tab: "budget",
+      };
+    }
+    if (event === "UPDATE" && Boolean(record.is_bought)) {
+      const amt = Number(record.actual_amount ?? record.estimated_amount) || 0;
+      return {
+        title: "House need bought",
+        body:
+          amt > 0
+            ? `${actorFirstName} bought ${itemTitle} (${formatTZS(amt)})`
+            : `${actorFirstName} bought ${itemTitle}`,
+        tab: "budget",
+      };
+    }
+    return null;
+  }
+
+  if (table === "recurring_bills") {
+    const billTitle = String(record.title || "Household bill").trim();
+    const amount = Number(record.amount) || 0;
+    if (event === "INSERT") {
+      return {
+        title: "New recurring bill",
+        body: `${actorFirstName} added ${billTitle} (${formatTZS(amount)})`,
+        tab: "budget",
+      };
+    }
+    if (event === "UPDATE") {
+      const oldPaid = old_record?.last_paid_month ? String(old_record.last_paid_month) : null;
+      const newPaid = record.last_paid_month ? String(record.last_paid_month) : null;
+      if (newPaid && newPaid !== oldPaid) {
+        return {
+          title: "Bill marked paid",
+          body: `${actorFirstName} marked ${billTitle} (${formatTZS(amount)}) paid`,
+          tab: "budget",
+        };
+      }
+      return {
+        title: "Bill updated",
+        body: `${actorFirstName} updated ${billTitle} (${formatTZS(amount)})`,
+        tab: "budget",
+      };
+    }
+  }
+
+  return null;
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method !== "POST") {
+    return new Response(JSON.stringify({ error: "Method not allowed" }), {
+      status: 405,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!supabaseUrl || !serviceKey) {
+    return new Response(JSON.stringify({ error: "Server not configured" }), {
+      status: 500,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  const supabaseAdmin = createClient(supabaseUrl, serviceKey, {
+    auth: { persistSession: false },
+  });
+
+  const authorized = await verifyPushWebhookSecret(
+    supabaseAdmin,
+    req.headers.get("x-keeper-push-secret"),
+  );
+  if (!authorized) {
+    return new Response(JSON.stringify({ error: "Unauthorized" }), {
+      status: 401,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  const sa = parseFirebaseServiceAccount();
+  if (!sa) {
+    return new Response(
+      JSON.stringify({ ok: true, skipped: "FIREBASE_SERVICE_ACCOUNT_JSON not configured" }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  }
+
+  let payload: PushEventPayload;
+  try {
+    payload = (await req.json()) as PushEventPayload;
+  } catch {
+    return new Response(JSON.stringify({ error: "Invalid JSON" }), {
+      status: 400,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  const householdId = payload.record?.household_id ? String(payload.record.household_id) : null;
+  if (!householdId) {
+    return new Response(JSON.stringify({ ok: true, skipped: "Missing household_id" }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  const actorId = payload.actor_id ? String(payload.actor_id) : null;
+  let actorFirstName = "A roommate";
+  if (actorId) {
+    const { data: actorProfile } = await supabaseAdmin
+      .from("profiles")
+      .select("full_name")
+      .eq("id", actorId)
+      .maybeSingle();
+    if (actorProfile?.full_name) {
+      actorFirstName = String(actorProfile.full_name).trim().split(/\s+/)[0] || "A roommate";
+    }
+  }
+
+  const message = buildMessage(payload, actorFirstName);
+  if (!message) {
+    return new Response(JSON.stringify({ ok: true, skipped: "No notification for event" }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  const { data: members } = await supabaseAdmin
+    .from("household_members")
+    .select("user_id")
+    .eq("household_id", householdId);
+
+  const recipientIds = (members ?? [])
+    .map((m) => String(m.user_id))
+    .filter((uid) => uid && uid !== actorId);
+
+  if (recipientIds.length === 0) {
+    return new Response(JSON.stringify({ ok: true, sent: 0 }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  const { data: tokenRows } = await supabaseAdmin
+    .from("device_push_tokens")
+    .select("token")
+    .in("user_id", recipientIds);
+
+  const tokens = (tokenRows ?? []).map((r) => String(r.token));
+  const result = await sendFcmMessages(sa, tokens, {
+    title: message.title,
+    body: message.body,
+    data: {
+      type: "household_change",
+      table: String(payload.table ?? ""),
+      tab: message.tab,
+      household_id: householdId,
+    },
+  });
+
+  if (result.invalidTokens.length > 0) {
+    await supabaseAdmin.from("device_push_tokens").delete().in("token", result.invalidTokens);
+  }
+
+  return new Response(JSON.stringify({ ok: true, ...result }), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
+});

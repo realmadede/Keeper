@@ -4,6 +4,7 @@ import type { KeeperBackupPayload } from "../lib/backup";
 import { createDemoSeed } from "../lib/demoData";
 import { formatTZS, toISODate } from "../lib/format";
 import { notifyHouseholdChange } from "../lib/notifications";
+import { unregisterCurrentPushDevice } from "../lib/pushNotifications";
 import {
   clearLastUserId,
   enqueueOfflineItem,
@@ -1411,6 +1412,7 @@ export function useKeeperStore(): KeeperStore {
       setTransactions([]);
       return;
     }
+    const currentUserId = profile?.id ?? null;
     setProfile(null);
     setHousehold(null);
     setMembers([]);
@@ -1419,9 +1421,10 @@ export function useKeeperStore(): KeeperStore {
     setBills([]);
     setBillPayments([]);
     if (supabase) {
+      await unregisterCurrentPushDevice(currentUserId);
       await supabase.auth.signOut({ scope: "local" });
     }
-  }, [isDemoMode]);
+  }, [isDemoMode, profile?.id]);
 
   const signOutOtherDevices = useCallback(async () => {
     setError(null);
