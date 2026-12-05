@@ -46,6 +46,10 @@ import {
   scheduleBillReminders,
   setNotificationsEnabled,
 } from "../lib/notifications";
+import {
+  registerRemotePushForUser,
+  unregisterCurrentPushDevice,
+} from "../lib/pushNotifications";
 import type { UpdateReleaseInfo } from "../lib/appUpdater";
 import { clearHouseholdSnapshot } from "../lib/offlineQueue";
 import type { Profile, RecurringBill } from "../types";
@@ -282,6 +286,9 @@ export function AccountView({
     if (notifsOn) {
       setNotificationsEnabled(false);
       setNotifsOn(false);
+      if (!isDemoMode) {
+        await unregisterCurrentPushDevice(profile.id);
+      }
       setNotifStatus("Alerts turned off");
       setTimeout(() => setNotifStatus(null), 2200);
       return;
@@ -294,7 +301,10 @@ export function AccountView({
     setNotificationsEnabled(true);
     setNotifsOn(true);
     await scheduleBillReminders(bills);
-    setNotifStatus("Alerts enabled for entries, needs, bills & edits");
+    if (!isDemoMode) {
+      await registerRemotePushForUser(profile.id, { requestPermission: true });
+    }
+    setNotifStatus("Alerts enabled for entries, edits, bills & contribution reminders");
     setTimeout(() => setNotifStatus(null), 2600);
   };
 

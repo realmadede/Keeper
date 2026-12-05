@@ -90,6 +90,10 @@ import {
   subscribeToAlertPopups,
 } from "./lib/notifications";
 import {
+  attachRemotePushListeners,
+  registerRemotePushForUser,
+} from "./lib/pushNotifications";
+import {
   addDaysISO,
   dismissWeeklyCongrats,
   evaluateOverspendPlan,
@@ -866,6 +870,25 @@ export function App() {
     const idx = TAB_ORDER.indexOf(tab);
     paneRefs.current[idx]?.scrollTo({ top: 0, behavior: "smooth" });
   };
+
+  // Register Android FCM token (when alerts are enabled) & handle foreground/tap pushes
+  useEffect(() => {
+    if (!store.profile?.id || store.isDemoMode) return;
+    const userId = store.profile.id;
+    const detach = attachRemotePushListeners({
+      userId,
+      onForegroundPush: (title, body) => {
+        showToast(`${title} · ${body}`);
+      },
+      onTapTab: (tab) => {
+        if (tab === "ledger" || tab === "budget" || tab === "overview" || tab === "household" || tab === "account") {
+          handleSelectTab(tab);
+        }
+      },
+    });
+    void registerRemotePushForUser(userId, { requestPermission: false });
+    return detach;
+  }, [showToast, store.isDemoMode, store.profile?.id]);
 
   const handleOpenAdd = (initialType: TransactionType = "expense") => {
     setEditingTx(null);

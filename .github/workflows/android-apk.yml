@@ -49,6 +49,17 @@ jobs:
           VITE_APP_VERSION: ${{ env.APP_VERSION }}
         run: npm run build
 
+      - name: Configure Firebase google-services.json (if secret set)
+        env:
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then
+            echo "$GOOGLE_SERVICES_JSON_B64" | base64 -d > android/app/google-services.json
+            echo "Firebase google-services.json decoded for FCM push notifications."
+          else
+            echo "GOOGLE_SERVICES_JSON_B64 not set; building without remote FCM push."
+          fi
+
       - name: Sync Capacitor Android project
         run: npx cap sync android
 

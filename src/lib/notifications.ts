@@ -107,7 +107,7 @@ export function isNotificationSupported(): boolean {
   return Capacitor.isNativePlatform() || typeof Notification !== "undefined";
 }
 
-async function ensureAlertChannel(): Promise<void> {
+export async function ensureAlertChannel(): Promise<void> {
   if (!Capacitor.isNativePlatform() || alertChannelReady) return;
   try {
     await LocalNotifications.createChannel({
