@@ -66,10 +66,10 @@ export function SoftButton({
 }: SoftButtonProps) {
   const variantClasses =
     variant === "filled"
-      ? "bg-gradient-to-b from-[#2A2A2E] to-[#18181A] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_2px_8px_rgba(28,28,30,0.16)] hover:brightness-110"
+      ? "bg-[#1C1C1E] text-white hover:bg-[#2C2C30]"
       : variant === "destructive"
-        ? "border border-rose-700/20 bg-gradient-to-b from-rose-50/90 to-rose-100/60 text-rose-700 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] hover:bg-rose-100/80"
-        : "border border-stone-900/10 bg-gradient-to-b from-white via-white/95 to-[#F5F3EE] text-[#1C1C1E] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_1px_3px_rgba(28,28,30,0.06)] hover:from-white hover:to-[#EFECE6]";
+        ? "border border-rose-700/20 bg-rose-50/70 text-rose-700 hover:bg-rose-100/70"
+        : "border border-stone-900/10 bg-white text-[#1C1C1E] hover:bg-stone-50";
 
   return (
     <button
@@ -124,7 +124,7 @@ export function SoftSegmented({
             onClick={() => onValueChange(item.value)}
             className={`flex h-8 items-center justify-center rounded-lg px-3 text-xs font-medium transition-colors cursor-pointer select-none ${
               active
-                ? "bg-gradient-to-b from-white to-[#F7F5F0] text-[#1C1C1E] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_1px_4px_rgba(28,28,30,0.12)]"
+                ? "bg-white text-[#1C1C1E] shadow-[0_1px_3px_rgba(28,28,30,0.1)]"
                 : "text-[#52525B] hover:text-[#1C1C1E]"
             }`}
           >

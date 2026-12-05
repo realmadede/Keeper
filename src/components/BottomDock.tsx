@@ -38,8 +38,8 @@ export function BottomDock({ activeTab, onSelectTab, onOpenAdd }: BottomDockProp
               onClick={() => onSelectTab(value)}
               className={`flex h-12 min-w-[54px] sm:min-w-[60px] flex-col items-center justify-center gap-0.5 rounded-full px-2 transition-[background-color,color,transform] duration-150 active:scale-95 cursor-pointer select-none ${
                 active
-                  ? "keeper-glass-pill text-[#E4CCA0]"
-                  : "text-white/75 hover:text-white"
+                  ? "bg-white/[0.14] text-[#E4CCA0] shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
+                  : "text-white/70 hover:text-white"
               }`}
             >
               <Icon className="h-[17px] w-[17px] shrink-0" strokeWidth={active ? 2 : 1.75} />
@@ -49,12 +49,12 @@ export function BottomDock({ activeTab, onSelectTab, onOpenAdd }: BottomDockProp
         })}
       </div>
 
-      {/* Detached circular frosted-glass Quick-Add FAB */}
+      {/* Detached circular frosted-rim Quick-Add FAB */}
       <button
         type="button"
         aria-label="Record contribution or expense"
         onClick={onOpenAdd}
-        className="keeper-glass-fab flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full text-white transition-transform duration-100 active:scale-95 cursor-pointer select-none"
+        className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full border border-white/25 bg-[#BFA377] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_10px_24px_rgba(28,28,30,0.26)] transition-[transform,background-color] duration-100 hover:bg-[#AF9367] active:scale-95 cursor-pointer select-none"
       >
         <Plus className="h-5 w-5 text-white" strokeWidth={2.25} />
       </button>
