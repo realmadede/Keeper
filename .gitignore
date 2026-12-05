@@ -7,3 +7,5 @@ dist/
 *.tsbuildinfo
 rulesets/
 *ruleset*.json
+secrets/
+android/app/google-services.json
