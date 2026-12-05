@@ -427,6 +427,61 @@ describe("getBillDueStatus", () => {
     expect(inFebruary.isPaidThisMonth).toBe(false);
     expect(inFebruary.isDueSoon).toBe(true);
     expect(inFebruary.statusLabel).toBe("Due today");
+    expect(inFebruary.nextDueDateISO).toBe("2027-02-01");
+
+    // 4-month bill enters due-soon window 2 days before nextDueDate
+    const twoDaysBeforeFeb = getBillDueStatus(fourMonthBill, new Date(2027, 0, 30));
+    expect(twoDaysBeforeFeb.isPaidThisMonth).toBe(false);
+    expect(twoDaysBeforeFeb.isDueSoon).toBe(true);
+    expect(twoDaysBeforeFeb.daysUntilDue).toBe(2);
+    expect(twoDaysBeforeFeb.statusLabel).toBe("Due in 2 days");
+    expect(twoDaysBeforeFeb.nextDueDateISO).toBe("2027-02-01");
+  });
+
+  it("transitions monthly paid bills into due soon, due today, and overdue accurately", () => {
+    const monthlyPaidNov: RecurringBill = {
+      ...baseBill,
+      title: "Water",
+      due_day: 5,
+      interval_months: 1,
+      last_paid_month: "2026-11",
+    };
+
+    // Paid in Nov -> settled in Nov with nextDueDateISO in Dec
+    const nov20 = getBillDueStatus(monthlyPaidNov, new Date(2026, 10, 20));
+    expect(nov20.isPaidThisMonth).toBe(true);
+    expect(nov20.isDueSoon).toBe(false);
+    expect(nov20.nextDueDateISO).toBe("2026-12-05");
+    expect(nov20.daysUntilDue).toBe(15);
+
+    // 2 days before Dec 5 -> due soon, NOT falsely "Paid this month"
+    const dec3 = getBillDueStatus(monthlyPaidNov, new Date(2026, 11, 3));
+    expect(dec3.isPaidThisMonth).toBe(false);
+    expect(dec3.isDueSoon).toBe(true);
+    expect(dec3.daysUntilDue).toBe(2);
+    expect(dec3.statusLabel).toBe("Due in 2 days");
+    expect(dec3.nextDueDateISO).toBe("2026-12-05");
+
+    // On Dec 5 -> due today
+    const dec5 = getBillDueStatus(monthlyPaidNov, new Date(2026, 11, 5));
+    expect(dec5.isPaidThisMonth).toBe(false);
+    expect(dec5.isDueSoon).toBe(true);
+    expect(dec5.isOverdue).toBe(false);
+    expect(dec5.statusLabel).toBe("Due today");
+
+    // On Dec 7 -> overdue by 2 days
+    const dec7 = getBillDueStatus(monthlyPaidNov, new Date(2026, 11, 7));
+    expect(dec7.isPaidThisMonth).toBe(false);
+    expect(dec7.isOverdue).toBe(true);
+    expect(dec7.daysUntilDue).toBe(-2);
+    expect(dec7.statusLabel).toBe("Overdue by 2 days");
+
+    // Once marked paid in Dec -> immediately clears due soon and points to Jan 5
+    const paidDec = getBillDueStatus({ ...monthlyPaidNov, last_paid_month: "2026-12" }, new Date(2026, 11, 5));
+    expect(paidDec.isPaidThisMonth).toBe(true);
+    expect(paidDec.isDueSoon).toBe(false);
+    expect(paidDec.statusLabel).toBe("Paid this month");
+    expect(paidDec.nextDueDateISO).toBe("2027-01-05");
   });
 });
 

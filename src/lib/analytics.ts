@@ -78,6 +78,7 @@ export interface BillDueStatus {
   statusLabel: string;
   paidDateLabel?: string;
   nextDueDateLabel?: string;
+  nextDueDateISO?: string;
 }
 
 export const JS_DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
@@ -137,11 +138,17 @@ export function getMonthKey(date = new Date()): string {
   return `${y}-${m}`;
 }
 
+function formatLocalDateISO(year: number, month0: number, day: number): string {
+  return `${year}-${String(month0 + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
 export function getBillDueStatus(bill: RecurringBill, referenceDate = new Date()): BillDueStatus {
   const intervalMonths = Math.max(1, Math.round(bill.interval_months ?? 1));
   const year = referenceDate.getFullYear();
   const month = referenceDate.getMonth(); // 0..11
   const todayMidnight = new Date(year, month, referenceDate.getDate());
+  const msPerDay = 24 * 3600 * 1000;
+  const currentMonthKey = getMonthKey(referenceDate);
 
   if (bill.last_paid_month && /^\d{4}-\d{2}$/.test(bill.last_paid_month)) {
     const [paidYear, paidMonth1] = bill.last_paid_month.split("-").map(Number);
@@ -156,6 +163,8 @@ export function getBillDueStatus(bill: RecurringBill, referenceDate = new Date()
     const nextMonthDays = new Date(nextYear, nextMonth0 + 1, 0).getDate();
     const nextDueDay = Math.min(bill.due_day, nextMonthDays);
     const nextDueDate = new Date(nextYear, nextMonth0, nextDueDay);
+    const nextDueDateISO = formatLocalDateISO(nextYear, nextMonth0, nextDueDay);
+    const daysLeft = Math.round((nextDueDate.getTime() - todayMidnight.getTime()) / msPerDay);
 
     const paidDateLabel = paidDate.toLocaleDateString("en-US", {
       month: "short",
@@ -168,40 +177,91 @@ export function getBillDueStatus(bill: RecurringBill, referenceDate = new Date()
       year: "numeric",
     });
 
-    if (intervalMonths === 1 && bill.last_paid_month === getMonthKey(referenceDate)) {
-      return {
-        isPaidThisMonth: true,
-        daysUntilDue: 0,
-        isDueSoon: false,
-        isOverdue: false,
-        statusLabel: "Paid this month",
-        paidDateLabel,
-        nextDueDateLabel,
-      };
-    }
-
-    if (todayMidnight < nextDueDate) {
-      const msPerDay = 24 * 3600 * 1000;
-      const daysLeft = Math.round((nextDueDate.getTime() - todayMidnight.getTime()) / msPerDay);
-      const nextDueShort = nextDueDate.toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      });
+    if (intervalMonths === 1 && bill.last_paid_month === currentMonthKey) {
       return {
         isPaidThisMonth: true,
         daysUntilDue: daysLeft,
         isDueSoon: false,
         isOverdue: false,
-        statusLabel: intervalMonths === 1 ? "Paid this month" : `Settled · due ${nextDueShort}`,
+        statusLabel: "Paid this month",
         paidDateLabel,
         nextDueDateLabel,
+        nextDueDateISO,
       };
     }
+
+    if (todayMidnight < nextDueDate) {
+      if (daysLeft <= 3) {
+        return {
+          isPaidThisMonth: false,
+          daysUntilDue: daysLeft,
+          isDueSoon: true,
+          isOverdue: false,
+          statusLabel: `Due in ${daysLeft} ${daysLeft === 1 ? "day" : "days"}`,
+          paidDateLabel,
+          nextDueDateLabel,
+          nextDueDateISO,
+        };
+      }
+      if (intervalMonths === 1 && bill.last_paid_month < currentMonthKey) {
+        return {
+          isPaidThisMonth: false,
+          daysUntilDue: daysLeft,
+          isDueSoon: false,
+          isOverdue: false,
+          statusLabel: `Due day ${nextDueDay} (in ${daysLeft}d)`,
+          paidDateLabel,
+          nextDueDateLabel,
+          nextDueDateISO,
+        };
+      }
+      return {
+        isPaidThisMonth: true,
+        daysUntilDue: daysLeft,
+        isDueSoon: false,
+        isOverdue: false,
+        statusLabel: intervalMonths === 1 ? "Paid this month" : `Settled · due ${nextDueDateLabel}`,
+        paidDateLabel,
+        nextDueDateLabel,
+        nextDueDateISO,
+      };
+    }
+
+    if (daysLeft === 0) {
+      return {
+        isPaidThisMonth: false,
+        daysUntilDue: 0,
+        isDueSoon: true,
+        isOverdue: false,
+        statusLabel: "Due today",
+        paidDateLabel,
+        nextDueDateLabel,
+        nextDueDateISO,
+      };
+    }
+
+    const overdueDays = Math.abs(daysLeft);
+    return {
+      isPaidThisMonth: false,
+      daysUntilDue: daysLeft,
+      isDueSoon: true,
+      isOverdue: true,
+      statusLabel: `Overdue by ${overdueDays} ${overdueDays === 1 ? "day" : "days"}`,
+      paidDateLabel,
+      nextDueDateLabel,
+      nextDueDateISO,
+    };
   }
+
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const clampedDueDay = Math.min(bill.due_day, daysInMonth);
   const diff = clampedDueDay - referenceDate.getDate();
+  const nextDueDateISO = formatLocalDateISO(year, month, clampedDueDay);
+  const nextDueDateLabel = new Date(year, month, clampedDueDay).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
 
   if (diff < 0) {
     const overdueDays = Math.abs(diff);
@@ -211,6 +271,8 @@ export function getBillDueStatus(bill: RecurringBill, referenceDate = new Date()
       isDueSoon: true,
       isOverdue: true,
       statusLabel: `Overdue by ${overdueDays} ${overdueDays === 1 ? "day" : "days"}`,
+      nextDueDateLabel,
+      nextDueDateISO,
     };
   }
   if (diff === 0) {
@@ -220,6 +282,8 @@ export function getBillDueStatus(bill: RecurringBill, referenceDate = new Date()
       isDueSoon: true,
       isOverdue: false,
       statusLabel: "Due today",
+      nextDueDateLabel,
+      nextDueDateISO,
     };
   }
   if (diff <= 3) {
@@ -229,6 +293,8 @@ export function getBillDueStatus(bill: RecurringBill, referenceDate = new Date()
       isDueSoon: true,
       isOverdue: false,
       statusLabel: `Due in ${diff} ${diff === 1 ? "day" : "days"}`,
+      nextDueDateLabel,
+      nextDueDateISO,
     };
   }
   return {
@@ -237,6 +303,8 @@ export function getBillDueStatus(bill: RecurringBill, referenceDate = new Date()
     isDueSoon: false,
     isOverdue: false,
     statusLabel: `Due day ${clampedDueDay} (in ${diff}d)`,
+    nextDueDateLabel,
+    nextDueDateISO,
   };
 }
 

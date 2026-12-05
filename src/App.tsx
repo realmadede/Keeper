@@ -82,9 +82,11 @@ import {
   sanitizeStatementCode,
 } from "./lib/pdfStatement";
 import {
+  markBillDueNotified,
   notifyHouseholdChange,
   scheduleBillReminders,
   scheduleWeeklyBudgetCongrats,
+  shouldNotifyBillDue,
   subscribeToAlertPopups,
 } from "./lib/notifications";
 import {
@@ -301,10 +303,9 @@ export function App() {
 
   // Keep on-device bill reminders synced whenever bills update (only if user opted in)
   useEffect(() => {
-    if (store.bills.length > 0) {
-      void scheduleBillReminders(store.bills);
-    }
-  }, [store.bills]);
+    if (!store.household || store.isDemoMode) return;
+    void scheduleBillReminders(store.bills);
+  }, [store.bills, store.household, store.isDemoMode]);
 
   // Remote minimum version check (deferred & fails open if offline or table not yet created)
   useEffect(() => {
@@ -809,6 +810,50 @@ export function App() {
     showToast(`Overspent weekly budget by ${formatTZS(weeklyOverspend.amount)}`);
     void notifyHouseholdChange(title, body, { inAppToast: false });
   }, [showToast, store.household, store.isDemoMode, weeklyOverspend]);
+
+  // Pop up notification + toast once per day when any recurring bill is due today or overdue
+  useEffect(() => {
+    if (!store.household || store.isDemoMode || store.bills.length === 0) return;
+    const todayISO = toISODate(new Date());
+    const dueNow = store.bills
+      .map((bill) => ({ bill, status: getBillDueStatus(bill) }))
+      .filter(({ status }) => !status.isPaidThisMonth && status.daysUntilDue <= 0);
+    if (dueNow.length === 0) return;
+
+    const fresh = dueNow.filter(({ bill, status }) =>
+      shouldNotifyBillDue(
+        store.household!.id,
+        bill.id,
+        status.nextDueDateISO ?? todayISO,
+        todayISO,
+      ),
+    );
+    if (fresh.length === 0) return;
+
+    for (const { bill, status } of fresh) {
+      markBillDueNotified(
+        store.household.id,
+        bill.id,
+        status.nextDueDateISO ?? todayISO,
+        todayISO,
+      );
+    }
+
+    if (fresh.length === 1) {
+      const { bill, status } = fresh[0];
+      const title = status.isOverdue ? "Bill overdue" : "Bill due today";
+      const body = `${bill.title} (${formatTZS(bill.amount)}) · ${status.statusLabel}. Open Bills to mark paid.`;
+      void notifyHouseholdChange(title, body);
+    } else {
+      const names = fresh
+        .slice(0, 3)
+        .map(({ bill }) => bill.title)
+        .join(", ");
+      const title = `${fresh.length} bills need payment`;
+      const body = `${names} — open Bills to mark paid.`;
+      void notifyHouseholdChange(title, body);
+    }
+  }, [store.bills, store.household, store.isDemoMode]);
 
   const handleSelectTab = (tab: ActiveTab) => {
     setActiveTab(tab);
