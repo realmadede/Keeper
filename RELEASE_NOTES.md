@@ -1,12 +1,5 @@
-- The app opens faster and no longer freezes.
-- Change Keeper text size (Small, Normal, or Large) with a live preview in Account.
-- See who edited or deleted records in the new Household Activity Log.
-- Choose when the PIN lock turns on (immediately, 1 min, or 5 min).
-- View a monthly spending recap with a one-tap monthly PDF download.
-- Log out a lost or stolen phone from Account, and save or restore locked backups.
-- Cleaner, easier-to-tap PIN lock screen with shake feedback on wrong PIN.
-- Download your house records as a PDF with the Keeper logo and QR code.
-- Scan a PDF QR code or screenshot right inside Keeper to check it is real.
-- See dates on House Needs and pick the date an item was bought.
-- Get clearer alerts when roommates add entries, needs, or bills.
-- Smoother glass look on menus, buttons, and popups.
+- Much smoother scrolling and faster tab switching on Oppo, Redmi, and Samsung phones.
+- Lighter frosted glass look across menus, dock, and popups without heavy lag.
+- Faster app startup with on-demand loading for tabs and modals.
+- Instant weekly spending chart rendering with no stutter.
+- Live push notifications, roommate remind button, notifications inbox, and quick-pick frequent expenses.
