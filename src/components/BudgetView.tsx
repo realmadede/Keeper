@@ -1713,9 +1713,10 @@ export function BudgetView({
                 const status = getBillDueStatus(bill);
                 const confirming = confirmDeleteBillId === bill.id;
                 const editingDate = editingPaidBillId === bill.id;
-                const defaultBillISO = bill.last_paid_month
+                const todayISO = toISODate(new Date());
+                const lastPaidBillISO = bill.last_paid_month
                   ? `${bill.last_paid_month}-${String(bill.due_day).padStart(2, "0")}`
-                  : toISODate(new Date());
+                  : todayISO;
                 const billPoolUsed = Math.max(0, Math.min(bill.amount, bill.pool_amount_used ?? 0));
                 const billRemainder = Math.max(0, bill.amount - billPoolUsed);
                 const perMemberShare = Math.round(billRemainder / memberCount);
@@ -1839,7 +1840,7 @@ export function BudgetView({
                             type="button"
                             onClick={() => {
                               setEditingPaidBillId(editingDate ? null : bill.id);
-                              setEditingPaidDateISO(defaultBillISO);
+                              setEditingPaidDateISO(todayISO);
                               setEditingPaidMode(paidMode);
                               setEditingPaidBy(bill.paid_by || currentUserId);
                               setEditingUsePool(false);
@@ -1862,7 +1863,7 @@ export function BudgetView({
                               type="button"
                               onClick={() => {
                                 setEditingPaidBillId(editingDate ? null : bill.id);
-                                setEditingPaidDateISO(defaultBillISO);
+                                setEditingPaidDateISO(lastPaidBillISO);
                                 setEditingPaidMode(paidMode);
                                 setEditingPaidBy(bill.paid_by || currentUserId);
                                 setEditingUsePool(billPoolUsed > 0);
@@ -1987,6 +1988,14 @@ export function BudgetView({
                             value={editingPaidDateISO}
                             onChange={setEditingPaidDateISO}
                           />
+                          {!status.isPaidThisMonth &&
+                            bill.last_paid_month &&
+                            monthKey <= bill.last_paid_month && (
+                              <p className="text-[11px] font-medium text-amber-800">
+                                This date is in an earlier paid month — pick today&apos;s date to
+                                mark the current bill paid.
+                              </p>
+                            )}
 
                           {/* Optional leftover pool money */}
                           <div className="rounded-xl border border-stone-900/[0.08] bg-white p-2.5 space-y-2">

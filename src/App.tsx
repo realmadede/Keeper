@@ -65,7 +65,12 @@ import {
   deliverPdfFile,
   sanitizeStatementCode,
 } from "./lib/pdfStatement";
-import { notifyHouseholdChange, subscribeToAlertPopups } from "./lib/notifications";
+import {
+  markBillDueNotified,
+  notifyHouseholdChange,
+  shouldNotifyBillDue,
+  subscribeToAlertPopups,
+} from "./lib/notifications";
 import {
   dismissWeeklyCongrats,
   evaluateOverspendPlan,
@@ -559,6 +564,50 @@ export function App() {
       `Well done! ${store.household.name} stayed within budget last week (${formatTZS(lastWeekCongrats.spentAmount)} of ${formatTZS(lastWeekCongrats.targetAmount)}, saved ${formatTZS(lastWeekCongrats.savedAmount)}).`,
     );
   }, [lastWeekCongrats, store.household, store.isDemoMode]);
+
+  // Pop up notification + toast once per day when any recurring bill is due today or overdue
+  useEffect(() => {
+    if (!store.household || store.isDemoMode || store.bills.length === 0) return;
+    const todayISO = toISODate(new Date());
+    const dueNow = store.bills
+      .map((bill) => ({ bill, status: getBillDueStatus(bill) }))
+      .filter(({ status }) => !status.isPaidThisMonth && status.daysUntilDue <= 0);
+    if (dueNow.length === 0) return;
+
+    const fresh = dueNow.filter(({ bill, status }) =>
+      shouldNotifyBillDue(
+        store.household!.id,
+        bill.id,
+        status.nextDueDateISO ?? todayISO,
+        todayISO,
+      ),
+    );
+    if (fresh.length === 0) return;
+
+    for (const { bill, status } of fresh) {
+      markBillDueNotified(
+        store.household.id,
+        bill.id,
+        status.nextDueDateISO ?? todayISO,
+        todayISO,
+      );
+    }
+
+    if (fresh.length === 1) {
+      const { bill, status } = fresh[0];
+      const title = status.isOverdue ? "Bill overdue" : "Bill due today";
+      const body = `${bill.title} (${formatTZS(bill.amount)}) · ${status.statusLabel}. Open Bills to mark paid.`;
+      void notifyHouseholdChange(title, body);
+    } else {
+      const names = fresh
+        .slice(0, 3)
+        .map(({ bill }) => bill.title)
+        .join(", ");
+      const title = `${fresh.length} bills need payment`;
+      const body = `${names} — open Bills to mark paid.`;
+      void notifyHouseholdChange(title, body);
+    }
+  }, [store.bills, store.household, store.isDemoMode]);
 
   const handleSelectTab = (tab: ActiveTab) => {
     setActiveTab(tab);
