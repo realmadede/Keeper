@@ -12,6 +12,16 @@ interface WeeklyBoostEntry {
   extraPerMember?: number;
 }
 
+interface RecurringBillRow {
+  id: string;
+  household_id: string;
+  title: string;
+  amount: number;
+  due_day: number;
+  interval_months: number | null;
+  last_paid_month: string | null;
+}
+
 function toISODateUTC(d: Date): string {
   const y = d.getUTCFullYear();
   const m = String(d.getUTCMonth() + 1).padStart(2, "0");
@@ -39,7 +49,7 @@ function getWeekCycleInfo(
   return {
     startISO: toISODateUTC(start),
     endISO: toISODateUTC(end),
-    dayIndex: delta, // 0 = start of cycle .. 6 = last day of cycle
+    dayIndex: delta,
   };
 }
 
@@ -53,7 +63,28 @@ function resolveStartWeekday(earliestTxISO: string | null, householdCreatedAt: s
     const eat = new Date(parsed.getTime() + 3 * 3600 * 1000);
     return eat.getUTCDay();
   }
-  return 1; // Monday fallback
+  return 1;
+}
+
+function computeBillDaysUntilDue(bill: RecurringBillRow, todayUTC: Date): number {
+  const intervalMonths = Math.max(1, Math.round(bill.interval_months ?? 1));
+  const year = todayUTC.getUTCFullYear();
+  const month = todayUTC.getUTCMonth();
+
+  if (bill.last_paid_month && /^\d{4}-\d{2}$/.test(bill.last_paid_month)) {
+    const [paidYear, paidMonth1] = bill.last_paid_month.split("-").map(Number);
+    const targetMonthIdx = paidMonth1 - 1 + intervalMonths;
+    const nextYear = paidYear + Math.floor(targetMonthIdx / 12);
+    const nextMonth0 = ((targetMonthIdx % 12) + 12) % 12;
+    const nextMonthDays = new Date(Date.UTC(nextYear, nextMonth0 + 1, 0)).getUTCDate();
+    const nextDueDay = Math.min(bill.due_day, nextMonthDays);
+    const nextDueDate = new Date(Date.UTC(nextYear, nextMonth0, nextDueDay));
+    return Math.round((nextDueDate.getTime() - todayUTC.getTime()) / 86400000);
+  }
+
+  const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const clampedDueDay = Math.min(bill.due_day, daysInMonth);
+  return clampedDueDay - todayUTC.getUTCDate();
 }
 
 Deno.serve(async (req: Request) => {
@@ -97,12 +128,14 @@ Deno.serve(async (req: Request) => {
   }
 
   const todayEAT = getTodayEAT();
+  const todayISO = toISODateUTC(todayEAT);
+
   const { data: households } = await supabaseAdmin
     .from("households")
-    .select("id, name, member_weekly_share, weekly_boosts, created_at")
-    .gt("member_weekly_share", 0);
+    .select("id, name, member_weekly_share, weekly_boosts, created_at");
 
   let totalSent = 0;
+  let totalBillPushesSent = 0;
   let totalSkipped = 0;
   const staleTokens: string[] = [];
 
@@ -110,9 +143,112 @@ Deno.serve(async (req: Request) => {
     const householdId = String(hh.id);
     const householdName = String(hh.name || "your household");
     const baseShare = Number(hh.member_weekly_share) || 0;
+
+    const [{ data: memberRows }, { data: billRows }] = await Promise.all([
+      supabaseAdmin
+        .from("household_members")
+        .select("user_id, profiles(full_name)")
+        .eq("household_id", householdId),
+      supabaseAdmin
+        .from("recurring_bills")
+        .select("id, household_id, title, amount, due_day, interval_months, last_paid_month")
+        .eq("household_id", householdId),
+    ]);
+
+    const memberIds = (memberRows ?? []).map((m) => String(m.user_id)).filter(Boolean);
+    if (memberIds.length === 0) continue;
+
+    const { data: allTokenRows } = await supabaseAdmin
+      .from("device_push_tokens")
+      .select("user_id, token")
+      .in("user_id", memberIds);
+
+    const tokensByUser = new Map<string, string[]>();
+    for (const row of allTokenRows ?? []) {
+      const uid = String(row.user_id);
+      const tok = String(row.token);
+      if (!tokensByUser.has(uid)) tokensByUser.set(uid, []);
+      tokensByUser.get(uid)!.push(tok);
+    }
+
+    // -------------------------------------------------------------------
+    // Part A: Recurring Bill Due Reminders (2 days before, due today, 1 day overdue)
+    // Deduplicated per member per day via push_reminder_log (reminder_day = 0)
+    // -------------------------------------------------------------------
+    const dueBills = ((billRows ?? []) as RecurringBillRow[])
+      .map((bill) => ({ bill, daysUntilDue: computeBillDaysUntilDue(bill, todayEAT) }))
+      .filter(({ daysUntilDue }) => daysUntilDue === 2 || daysUntilDue === 0 || daysUntilDue === -1);
+
+    if (dueBills.length > 0) {
+      const { data: billSentLogs } = await supabaseAdmin
+        .from("push_reminder_log")
+        .select("user_id")
+        .eq("household_id", householdId)
+        .eq("week_start_iso", todayISO)
+        .eq("reminder_day", 0);
+
+      const billAlreadySent = new Set((billSentLogs ?? []).map((r) => String(r.user_id)));
+
+      let billTitle: string;
+      let billBody: string;
+      if (dueBills.length === 1) {
+        const { bill, daysUntilDue } = dueBills[0];
+        billTitle =
+          daysUntilDue < 0
+            ? `Bill overdue: ${bill.title}`
+            : daysUntilDue === 0
+              ? `Bill due today: ${bill.title}`
+              : `Bill due in 2 days: ${bill.title}`;
+        billBody =
+          daysUntilDue < 0
+            ? `${formatTZS(bill.amount)} was due yesterday for ${householdName}. Open Bills to mark paid.`
+            : daysUntilDue === 0
+              ? `${formatTZS(bill.amount)} is due today for ${householdName}. Open Bills to mark paid.`
+              : `${formatTZS(bill.amount)} is due in 2 days for ${householdName}. Open Bills to review.`;
+      } else {
+        const names = dueBills
+          .slice(0, 3)
+          .map(({ bill }) => bill.title)
+          .join(", ");
+        billTitle = `${dueBills.length} household bills due soon`;
+        billBody = `${names} for ${householdName} — open Bills to review or mark paid.`;
+      }
+
+      for (const uid of memberIds) {
+        if (billAlreadySent.has(uid)) continue;
+        const tokens = tokensByUser.get(uid) ?? [];
+        if (tokens.length === 0) continue;
+
+        const res = await sendFcmMessages(sa, tokens, {
+          title: billTitle,
+          body: billBody,
+          data: {
+            type: "bill_due",
+            tab: "budget",
+            household_id: householdId,
+          },
+        });
+        staleTokens.push(...res.invalidTokens);
+        if (res.sent > 0) {
+          totalBillPushesSent += res.sent;
+          await supabaseAdmin.from("push_reminder_log").upsert(
+            {
+              household_id: householdId,
+              user_id: uid,
+              week_start_iso: todayISO,
+              reminder_day: 0,
+            },
+            { onConflict: "household_id,user_id,week_start_iso,reminder_day" },
+          );
+        }
+      }
+    }
+
+    // -------------------------------------------------------------------
+    // Part B: Every-2-Day Unpaid Weekly Contribution Reminders (day 2, 4, 6)
+    // -------------------------------------------------------------------
     if (baseShare <= 0) continue;
 
-    // Anchor weekly cycle start weekday to earliest recorded transaction
     const { data: earliestRows } = await supabaseAdmin
       .from("transactions")
       .select("transaction_date")
@@ -126,7 +262,6 @@ Deno.serve(async (req: Request) => {
     const startDay = resolveStartWeekday(earliestISO, String(hh.created_at || ""));
     const cycle = getWeekCycleInfo(todayEAT, startDay);
 
-    // Notify every 2 days inside the weekly cycle (day 2, day 4, day 6)
     if (cycle.dayIndex !== 2 && cycle.dayIndex !== 4 && cycle.dayIndex !== 6) {
       totalSkipped += 1;
       continue;
@@ -138,11 +273,7 @@ Deno.serve(async (req: Request) => {
     const activeBoost = boosts.find((b) => b?.weekStartISO === cycle.startISO);
     const effectiveShare = baseShare + Math.max(0, Number(activeBoost?.extraPerMember) || 0);
 
-    const [{ data: memberRows }, { data: contribRows }, { data: sentLogRows }] = await Promise.all([
-      supabaseAdmin
-        .from("household_members")
-        .select("user_id, profiles(full_name)")
-        .eq("household_id", householdId),
+    const [{ data: contribRows }, { data: sentLogRows }] = await Promise.all([
       supabaseAdmin
         .from("transactions")
         .select("paid_by, recorded_by, amount")
@@ -166,44 +297,23 @@ Deno.serve(async (req: Request) => {
       paidByMember.set(uid, (paidByMember.get(uid) ?? 0) + (Number(tx.amount) || 0));
     }
 
-    const unpaidMembers: Array<{ userId: string; firstName: string; remaining: number }> = [];
     for (const m of memberRows ?? []) {
       const uid = String(m.user_id);
       if (!uid || alreadyNotified.has(uid)) continue;
       const contributed = paidByMember.get(uid) ?? 0;
       const remaining = Math.max(0, effectiveShare - contributed);
       if (remaining <= 0) continue;
+
+      const tokens = tokensByUser.get(uid) ?? [];
+      if (tokens.length === 0) continue;
+
       const prof = m.profiles as { full_name?: string } | { full_name?: string }[] | null;
       const fullName = Array.isArray(prof) ? prof[0]?.full_name : prof?.full_name;
       const firstName = String(fullName || "there").trim().split(/\s+/)[0] || "there";
-      unpaidMembers.push({ userId: uid, firstName, remaining });
-    }
-
-    if (unpaidMembers.length === 0) continue;
-
-    const { data: tokenRows } = await supabaseAdmin
-      .from("device_push_tokens")
-      .select("user_id, token")
-      .in(
-        "user_id",
-        unpaidMembers.map((u) => u.userId),
-      );
-
-    const tokensByUser = new Map<string, string[]>();
-    for (const row of tokenRows ?? []) {
-      const uid = String(row.user_id);
-      const tok = String(row.token);
-      if (!tokensByUser.has(uid)) tokensByUser.set(uid, []);
-      tokensByUser.get(uid)!.push(tok);
-    }
-
-    for (const member of unpaidMembers) {
-      const tokens = tokensByUser.get(member.userId) ?? [];
-      if (tokens.length === 0) continue;
 
       const res = await sendFcmMessages(sa, tokens, {
         title: "Weekly contribution reminder",
-        body: `Hi ${member.firstName}, you still have ${formatTZS(member.remaining)} remaining for ${householdName} this week.`,
+        body: `Hi ${firstName}, you still have ${formatTZS(remaining)} remaining for ${householdName} this week.`,
         data: {
           type: "contribution_reminder",
           tab: "budget",
@@ -216,7 +326,7 @@ Deno.serve(async (req: Request) => {
         await supabaseAdmin.from("push_reminder_log").upsert(
           {
             household_id: householdId,
-            user_id: member.userId,
+            user_id: uid,
             week_start_iso: cycle.startISO,
             reminder_day: cycle.dayIndex,
           },
@@ -231,7 +341,12 @@ Deno.serve(async (req: Request) => {
   }
 
   return new Response(
-    JSON.stringify({ ok: true, sent: totalSent, skippedHouseholds: totalSkipped }),
+    JSON.stringify({
+      ok: true,
+      sent: totalSent,
+      billPushesSent: totalBillPushesSent,
+      skippedHouseholds: totalSkipped,
+    }),
     { status: 200, headers: { "Content-Type": "application/json" } },
   );
 });

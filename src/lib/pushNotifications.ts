@@ -52,6 +52,33 @@ export async function unregisterCurrentPushDevice(userId?: string | null): Promi
   }
 }
 
+export type RoommateNudgeResult = "sent" | "rate_limited" | "no_device" | "error";
+
+export async function sendRoommateNudge(params: {
+  householdId: string;
+  targetUserId: string;
+  kind: "contribution" | "bill_payback";
+  amount: number;
+  billTitle?: string;
+}): Promise<RoommateNudgeResult> {
+  if (!supabase || !params.householdId || !params.targetUserId || params.amount <= 0) {
+    return "error";
+  }
+  try {
+    const { data, error } = await supabase.functions.invoke("send-roommate-nudge", {
+      body: params,
+    });
+    if (error) return "error";
+    const status = (data as { status?: string } | null)?.status;
+    if (status === "sent") return "sent";
+    if (status === "rate_limited") return "rate_limited";
+    if (status === "no_device") return "no_device";
+    return "error";
+  } catch {
+    return "error";
+  }
+}
+
 export async function registerRemotePushForUser(
   _userId: string,
   _options?: { requestPermission?: boolean },

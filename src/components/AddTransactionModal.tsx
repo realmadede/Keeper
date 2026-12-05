@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Check, FileText, X } from "lucide-react";
 import type { TransactionInput } from "../hooks/useKeeperStore";
+import { computeFrequentExpenses } from "../lib/analytics";
 import { formatTZS, getInitials, toISODate } from "../lib/format";
 import {
   EXPENSE_CATEGORIES,
@@ -27,6 +28,7 @@ interface AddTransactionModalProps {
   initialType?: TransactionType;
   prefillDraft?: TransactionPrefill | null;
   members: HouseholdMember[];
+  transactions?: Transaction[];
   currentUserId: string;
   editingTransaction?: Transaction | null;
   onClose: () => void;
@@ -45,6 +47,7 @@ export function AddTransactionModal({
   initialType = "expense",
   prefillDraft,
   members,
+  transactions = [],
   currentUserId,
   editingTransaction,
   onClose,
@@ -62,6 +65,10 @@ export function AddTransactionModal({
   const [formError, setFormError] = useState<string | null>(null);
 
   const isEditing = Boolean(editingTransaction);
+  const frequentExpenses = useMemo(
+    () => computeFrequentExpenses(transactions, 4),
+    [transactions],
+  );
   const parsedPreview = Number(amount.replace(/,/g, "").trim());
   const hasValidPreview = Number.isFinite(parsedPreview) && parsedPreview > 0;
 
@@ -193,6 +200,48 @@ export function AddTransactionModal({
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+          {/* Quick-Pick Frequent Household Expenses (2-tap logging) */}
+          {!isEditing && type === "expense" && !prefillDraft && frequentExpenses.length > 0 && (
+            <div>
+              <label className="block text-xs font-medium text-[#52525B] mb-1.5">
+                Quick picks
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {frequentExpenses.map((pick) => {
+                  const selected =
+                    description.trim().toLowerCase() === pick.description.toLowerCase() &&
+                    Number(amount) === pick.amount;
+                  return (
+                    <button
+                      key={pick.description.toLowerCase()}
+                      type="button"
+                      onClick={() => {
+                        setAmount(String(pick.amount));
+                        setCategory(pick.category);
+                        setDescription(pick.description);
+                        setFormError(null);
+                      }}
+                      className={`inline-flex max-w-full items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                        selected
+                          ? "border-[#1C1C1E] bg-[#1C1C1E] text-white"
+                          : "border-stone-900/10 bg-[#F6F5F2] text-[#1C1C1E] hover:bg-stone-200/60"
+                      }`}
+                    >
+                      <span className="truncate max-w-[130px]">{pick.description}</span>
+                      <span
+                        className={`shrink-0 font-mono text-[11px] tabular-nums ${
+                          selected ? "text-stone-300" : "text-[#8F703F]"
+                        }`}
+                      >
+                        {pick.amount.toLocaleString("en-US")}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* TZS Amount with Live Formatted Preview */}
           <div>
             <div className="mb-1.5 flex items-center justify-between gap-2">

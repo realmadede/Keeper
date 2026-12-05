@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  computeFrequentExpenses,
   computeMemberTotals,
   computeMonthlyRecap,
   computePeriodSummary,
@@ -665,5 +666,63 @@ describe("computeWhoOwesWhom", () => {
     expect(shouldLockAfterBackground(start, start + 180_000, 300)).toBe(false);
     expect(shouldLockAfterBackground(start, start + 300_000, 300)).toBe(true);
     expect(shouldLockAfterBackground(null, start + 300_000, 60)).toBe(false);
+  });
+
+  it("computes top frequent expenses sorted by repeat count and recency", () => {
+    const txs: Transaction[] = [
+      {
+        id: "e1",
+        household_id: "h1",
+        recorded_by: "u1",
+        type: "expense",
+        amount: 5000,
+        category: "electricity_water",
+        description: "Drinking water",
+        transaction_date: "2026-11-10",
+        created_at: "2026-11-10T10:00:00Z",
+      },
+      {
+        id: "e2",
+        household_id: "h1",
+        recorded_by: "u1",
+        type: "expense",
+        amount: 6000,
+        category: "electricity_water",
+        description: "drinking water",
+        transaction_date: "2026-11-17",
+        created_at: "2026-11-17T10:00:00Z",
+      },
+      {
+        id: "e3",
+        household_id: "h1",
+        recorded_by: "u2",
+        type: "expense",
+        amount: 20000,
+        category: "electricity_water",
+        description: "LUKU",
+        transaction_date: "2026-11-18",
+        created_at: "2026-11-18T12:00:00Z",
+      },
+      {
+        id: "c1",
+        household_id: "h1",
+        recorded_by: "u1",
+        type: "contribution",
+        amount: 50000,
+        category: "contribution",
+        description: "Weekly pool",
+        transaction_date: "2026-11-19",
+        created_at: "2026-11-19T09:00:00Z",
+      },
+    ];
+    const picks = computeFrequentExpenses(txs, 4);
+    expect(picks).toHaveLength(2);
+    expect(picks[0]).toEqual({
+      description: "drinking water",
+      category: "electricity_water",
+      amount: 6000,
+      count: 2,
+    });
+    expect(picks[1].description).toBe("LUKU");
   });
 });

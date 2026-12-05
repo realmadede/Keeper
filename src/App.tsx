@@ -28,6 +28,7 @@ import { LedgerView } from "./components/LedgerView";
 import { SoftButton } from "./components/LightControls";
 import { LoadingSkeleton } from "./components/LoadingSkeleton";
 import { MonthlyRecapCard } from "./components/MonthlyRecapCard";
+import { NotificationsInboxModal } from "./components/NotificationsInboxModal";
 import {
   getPinLockDelaySeconds,
   getStoredPinHash,
@@ -60,6 +61,12 @@ import {
   exportKeeperBackupFile,
 } from "./lib/backup";
 import { formatTZS, toISODate } from "./lib/format";
+import {
+  buildHouseholdInbox,
+  getInboxLastReadAt,
+  markInboxRead,
+  type InboxItem,
+} from "./lib/inbox";
 import {
   buildLedgerPdfBytes,
   deliverPdfFile,
@@ -161,6 +168,8 @@ export function App() {
   );
   const [verifyModalOpen, setVerifyModalOpen] = useState(false);
   const [verifyInitialCode, setVerifyInitialCode] = useState<string | null>(null);
+  const [inboxOpen, setInboxOpen] = useState(false);
+  const [inboxLastReadAt, setInboxLastReadAt] = useState<number>(0);
   const [authView, setAuthView] = useState<"welcome" | "signin" | "signup">(
     pendingJoinCode ? "signup" : pendingVerifyCode ? "signin" : "welcome",
   );
@@ -833,6 +842,47 @@ export function App() {
 
   const isBrandNewHouse = store.transactions.length === 0;
 
+  useEffect(() => {
+    if (!store.household?.id) return;
+    setInboxLastReadAt(getInboxLastReadAt(store.household.id));
+  }, [store.household?.id]);
+
+  const inbox = useMemo(
+    () =>
+      buildHouseholdInbox({
+        currentUserId: store.profile?.id ?? "",
+        transactions: store.transactions,
+        bills: store.bills,
+        needs: store.needs,
+        activityLogs: store.activityLogs,
+        members: store.members,
+        lastReadAtMs: inboxLastReadAt,
+      }),
+    [
+      inboxLastReadAt,
+      store.activityLogs,
+      store.bills,
+      store.members,
+      store.needs,
+      store.profile?.id,
+      store.transactions,
+    ],
+  );
+
+  const handleMarkInboxRead = useCallback(() => {
+    if (!store.household?.id) return;
+    setInboxLastReadAt(markInboxRead(store.household.id));
+  }, [store.household?.id]);
+
+  const handleSelectInboxItem = (item: InboxItem) => {
+    setInboxOpen(false);
+    handleMarkInboxRead();
+    if (item.budgetSubTab) {
+      setBudgetSubTab(item.budgetSubTab);
+    }
+    handleSelectTab(item.tab);
+  };
+
   return (
     <div className="h-dvh overflow-hidden flex flex-col">
       <div className="mx-auto flex h-full w-full max-w-[440px] flex-col">
@@ -861,8 +911,25 @@ export function App() {
             </div>
           </div>
 
-          {/* Manual Sync + Weekly/Monthly Period Switcher */}
+          {/* Notifications Inbox + Manual Sync + Weekly/Monthly Period Switcher */}
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              aria-label={
+                inbox.unreadCount > 0
+                  ? `Notifications (${inbox.unreadCount} unread)`
+                  : "Notifications"
+              }
+              onClick={() => setInboxOpen(true)}
+              className="relative flex h-8 w-8 items-center justify-center rounded-xl border border-stone-900/[0.08] bg-white text-[#52525B] hover:bg-stone-50 hover:text-[#1C1C1E] transition-colors cursor-pointer"
+            >
+              <Bell className="h-3.5 w-3.5" />
+              {inbox.unreadCount > 0 && (
+                <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#1C1C1E] px-1 text-[10px] font-semibold text-white tabular-nums">
+                  {inbox.unreadCount > 9 ? "9+" : inbox.unreadCount}
+                </span>
+              )}
+            </button>
             {!store.isDemoMode && (
               <button
                 type="button"
@@ -1408,11 +1475,20 @@ export function App() {
         initialType={modalInitialType}
         prefillDraft={prefillDraft}
         members={store.members}
+        transactions={store.transactions}
         currentUserId={store.profile.id}
         editingTransaction={editingTx}
         onClose={handleCloseModal}
         onSubmit={handleAddTransaction}
         onUpdate={handleUpdateTransaction}
+      />
+      <NotificationsInboxModal
+        open={inboxOpen}
+        items={inbox.items}
+        unreadCount={inbox.unreadCount}
+        onClose={() => setInboxOpen(false)}
+        onMarkAllRead={handleMarkInboxRead}
+        onSelectItem={handleSelectInboxItem}
       />
       {/* Statement QR / ID Authenticity Verifier */}
       <StatementVerifyModal

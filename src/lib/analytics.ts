@@ -1104,3 +1104,67 @@ export function computeMonthlyRecap(
     monthTransactions,
   };
 }
+
+export interface FrequentExpensePick {
+  description: string;
+  category: ExpenseCategoryId;
+  amount: number;
+  count: number;
+}
+
+/**
+ * Computes the household's top frequent expenses (sorted by repeat count, then recency)
+ * so Add Entry can offer one-tap quick picks for routine purchases.
+ */
+export function computeFrequentExpenses(
+  transactions: Transaction[],
+  limit = 4,
+): FrequentExpensePick[] {
+  const map = new Map<
+    string,
+    {
+      description: string;
+      category: ExpenseCategoryId;
+      amount: number;
+      count: number;
+      latestMs: number;
+    }
+  >();
+
+  for (const tx of transactions) {
+    if (tx.type !== "expense") continue;
+    if (tx.category === "contribution") continue;
+    const desc = tx.description.trim();
+    if (!desc) continue;
+    const key = desc.toLowerCase();
+    const ts = new Date(tx.created_at || tx.transaction_date).getTime() || 0;
+    const prev = map.get(key);
+    if (!prev) {
+      map.set(key, {
+        description: desc,
+        category: tx.category,
+        amount: tx.amount,
+        count: 1,
+        latestMs: ts,
+      });
+    } else {
+      prev.count += 1;
+      if (ts >= prev.latestMs) {
+        prev.description = desc;
+        prev.category = tx.category;
+        prev.amount = tx.amount;
+        prev.latestMs = ts;
+      }
+    }
+  }
+
+  return Array.from(map.values())
+    .sort((a, b) => (b.count !== a.count ? b.count - a.count : b.latestMs - a.latestMs))
+    .slice(0, limit)
+    .map(({ description, category, amount, count }) => ({
+      description,
+      category,
+      amount,
+      count,
+    }));
+}
