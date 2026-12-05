@@ -1,5 +1,4 @@
-- Much smoother scrolling and faster tab switching on Oppo, Redmi, and Samsung phones.
-- Lighter frosted glass look across menus, dock, and popups without heavy lag.
-- Faster app startup with on-demand loading for tabs and modals.
-- Instant weekly spending chart rendering with no stutter.
+- Richer translucent frosted glass across the navigation dock, Quick-Add button, header pills, and controls while keeping v1.4.1's smooth speed.
+- Raised glass-lens active tab highlight with crisp specular bevel edges and zero heavy SVG lag.
+- Fast scrolling and tab switching on Oppo, Redmi, and Samsung phones.
 - Live push notifications, roommate remind button, notifications inbox, and quick-pick frequent expenses.

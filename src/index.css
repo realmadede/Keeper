@@ -109,25 +109,70 @@
   }
 }
 
-/* Lightweight frosted glass: keeps the translucent glass rim & soft frost without heavy SVG refraction */
+/* Lightweight translucent glass: real frosted glow, diagonal sheen, and specular bevel rims with zero SVG refraction */
 .keeper-glass {
-  background: rgba(255, 255, 255, 0.88);
-  -webkit-backdrop-filter: blur(5px);
-  backdrop-filter: blur(5px);
-  border: 1px solid rgba(28, 28, 30, 0.09);
+  background: linear-gradient(
+    155deg,
+    rgba(255, 255, 255, 0.8) 0%,
+    rgba(255, 255, 255, 0.6) 52%,
+    rgba(246, 245, 242, 0.72) 100%
+  );
+  -webkit-backdrop-filter: blur(10px) saturate(155%);
+  backdrop-filter: blur(10px) saturate(155%);
+  border: 1px solid rgba(255, 255, 255, 0.75);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.82),
-    0 4px 14px rgba(28, 28, 30, 0.06);
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.94),
+    inset 0 -1px 0 rgba(28, 28, 30, 0.06),
+    0 6px 18px rgba(28, 28, 30, 0.08),
+    0 1px 2px rgba(28, 28, 30, 0.05);
 }
 
 .keeper-glass-dark {
-  background: rgba(28, 28, 30, 0.88);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: linear-gradient(
+    160deg,
+    rgba(38, 38, 42, 0.76) 0%,
+    rgba(20, 20, 23, 0.68) 55%,
+    rgba(28, 28, 32, 0.78) 100%
+  );
+  -webkit-backdrop-filter: blur(11px) saturate(165%);
+  backdrop-filter: blur(11px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    0 12px 28px rgba(15, 23, 42, 0.28);
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.32),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.08),
+    0 14px 32px rgba(15, 23, 42, 0.3),
+    0 2px 6px rgba(15, 23, 42, 0.16);
+}
+
+/* Raised glass-lens indicator inside the dark dock (static CSS gradient, zero blur pass) */
+.keeper-glass-pill {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.1) 60%,
+    rgba(228, 204, 160, 0.15) 100%
+  );
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.38),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.18),
+    0 2px 8px rgba(0, 0, 0, 0.22);
+}
+
+/* Translucent warm-gold frosted glass Quick-Add FAB */
+.keeper-glass-fab {
+  background: linear-gradient(
+    150deg,
+    rgba(214, 185, 138, 0.9) 0%,
+    rgba(191, 163, 119, 0.8) 55%,
+    rgba(168, 139, 95, 0.9) 100%
+  );
+  -webkit-backdrop-filter: blur(10px) saturate(160%);
+  backdrop-filter: blur(10px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.44);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.6),
+    inset 0 -1px 0 rgba(88, 66, 36, 0.24),
+    0 12px 26px rgba(28, 28, 30, 0.28);
 }
 
 @keyframes keeper-tab-in {
