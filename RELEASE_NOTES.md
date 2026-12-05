@@ -1,4 +1,3 @@
-- Richer translucent frosted glass across the navigation dock, Quick-Add button, header pills, and controls while keeping v1.4.1's smooth speed.
-- Raised glass-lens active tab highlight with crisp specular bevel edges and zero heavy SVG lag.
+- Restored the clean, smooth v1.4.1 look across the dock, header, and buttons without heavy frosted glass.
 - Fast scrolling and tab switching on Oppo, Redmi, and Samsung phones.
 - Live push notifications, roommate remind button, notifications inbox, and quick-pick frequent expenses.
