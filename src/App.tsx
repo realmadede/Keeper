@@ -1,12 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type TouchEvent } from "react";
-import { Glass, Menu, type MenuEntry } from "glisse";
 import {
   AlertTriangle,
   Award,
   Bell,
-  Calendar,
   CalendarClock,
-  Check,
   CheckCircle2,
   ChevronLeft,
   Copy,
@@ -15,36 +12,54 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
-import { AccountView } from "./components/AccountView";
-import { AddTransactionModal, type TransactionPrefill } from "./components/AddTransactionModal";
+import type { TransactionPrefill } from "./components/AddTransactionModal";
 import { AuthScreen } from "./components/AuthScreen";
 import { BottomDock } from "./components/BottomDock";
-import { BudgetView } from "./components/BudgetView";
 import { HouseholdOnboarding } from "./components/HouseholdOnboarding";
-import { HouseholdView } from "./components/HouseholdView";
 import { KeeperLogo } from "./components/KeeperLogo";
 import { KpiCards } from "./components/KpiCards";
-import { LedgerView } from "./components/LedgerView";
 import { SoftButton } from "./components/LightControls";
 import { LoadingSkeleton } from "./components/LoadingSkeleton";
 import { MonthlyRecapCard } from "./components/MonthlyRecapCard";
-import { NotificationsInboxModal } from "./components/NotificationsInboxModal";
+import { PeriodMenu, type PeriodMenuOption } from "./components/PeriodMenu";
 import {
   getPinLockDelaySeconds,
   getStoredPinHash,
   PinLockScreen,
   shouldLockAfterBackground,
 } from "./components/PinLockScreen";
-import { StatementVerifyModal } from "./components/StatementVerifyModal";
 import { TransactionList } from "./components/TransactionList";
 import { WelcomeScreen } from "./components/WelcomeScreen";
 
-// Lazy-load Recharts visualizations so Welcome/Auth screens skip downloading chart code
+// Lazy-load non-home tabs, modals, and charts so initial startup bundle stays small and fast
 const WeeklyBarChart = lazy(() =>
   import("./components/WeeklyBarChart").then((m) => ({ default: m.WeeklyBarChart })),
 );
 const CategoryBreakdown = lazy(() =>
   import("./components/CategoryBreakdown").then((m) => ({ default: m.CategoryBreakdown })),
+);
+const LedgerView = lazy(() =>
+  import("./components/LedgerView").then((m) => ({ default: m.LedgerView })),
+);
+const BudgetView = lazy(() =>
+  import("./components/BudgetView").then((m) => ({ default: m.BudgetView })),
+);
+const HouseholdView = lazy(() =>
+  import("./components/HouseholdView").then((m) => ({ default: m.HouseholdView })),
+);
+const AccountView = lazy(() =>
+  import("./components/AccountView").then((m) => ({ default: m.AccountView })),
+);
+const AddTransactionModal = lazy(() =>
+  import("./components/AddTransactionModal").then((m) => ({ default: m.AddTransactionModal })),
+);
+const NotificationsInboxModal = lazy(() =>
+  import("./components/NotificationsInboxModal").then((m) => ({
+    default: m.NotificationsInboxModal,
+  })),
+);
+const StatementVerifyModal = lazy(() =>
+  import("./components/StatementVerifyModal").then((m) => ({ default: m.StatementVerifyModal })),
 );
 import { useKeeperStore, type TransactionInput } from "./hooks/useKeeperStore";
 import {
@@ -153,7 +168,6 @@ function readInitialVerifyCode(): string | null {
 export function App() {
   const store = useKeeperStore();
   const [activeTab, setActiveTab] = useState<ActiveTab>("overview");
-  const [visitedTabs, setVisitedTabs] = useState<Set<ActiveTab>>(() => new Set(["overview"]));
   const [budgetSubTab, setBudgetSubTab] = useState<BudgetSubTab>("pool");
   const [periodKey, setPeriodKey] = useState<PeriodKey>("this_week");
   const [modalOpen, setModalOpen] = useState(false);
@@ -203,7 +217,7 @@ export function App() {
     return () => document.removeEventListener("visibilitychange", onVisibilityChange);
   }, []);
 
-  const paneRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
   const touchStart = useRef<{ x: number; y: number; blocked: boolean } | null>(null);
 
   const showToast = useCallback((message: string) => {
@@ -624,15 +638,13 @@ export function App() {
 
   const handleSelectTab = (tab: ActiveTab) => {
     setActiveTab(tab);
-    setVisitedTabs((prev) => {
-      if (prev.has(tab)) return prev;
-      const next = new Set(prev);
-      next.add(tab);
-      return next;
-    });
-    const idx = TAB_ORDER.indexOf(tab);
-    paneRefs.current[idx]?.scrollTo({ top: 0, behavior: "smooth" });
+    scrollRef.current?.scrollTo({ top: 0, behavior: "auto" });
   };
+
+  const monthlyRecap = useMemo(
+    () => computeMonthlyRecap(store.transactions),
+    [store.transactions],
+  );
 
   // Register Android FCM token (when alerts are enabled or permission already granted) & handle push taps
   useEffect(() => {
@@ -858,26 +870,22 @@ export function App() {
     );
   }
 
-  const periodOption = (key: PeriodKey): MenuEntry => {
+  const periodOption = (key: PeriodKey, dividerBefore = false): PeriodMenuOption => {
     const win = getPeriodWindow(key, new Date(), weekStartInfo.startDay);
     return {
+      key,
       label: win.label,
-      icon:
-        key === periodKey ? (
-          <Check className="h-3.5 w-3.5" />
-        ) : (
-          <Calendar className="h-3.5 w-3.5" />
-        ),
+      selected: key === periodKey,
+      dividerBefore,
       onSelect: () => setPeriodKey(key),
     };
   };
 
-  const periodMenuItems: MenuEntry[] = [
+  const periodMenuItems: PeriodMenuOption[] = [
     periodOption("this_week"),
     periodOption("last_week"),
     periodOption("two_weeks_ago"),
-    "separator",
-    periodOption("this_month"),
+    periodOption("this_month", true),
     periodOption("last_month"),
   ];
 
@@ -941,15 +949,10 @@ export function App() {
                 <RotateCw className={`h-3.5 w-3.5 ${store.refreshing ? "animate-spin" : ""}`} />
               </button>
             )}
-            <span className="max-w-[96px] truncate rounded-xl border border-stone-900/[0.08] bg-white px-2.5 py-1 text-xs font-medium text-[#1C1C1E]">
+            <span className="keeper-glass max-w-[96px] truncate rounded-xl px-2.5 py-1 text-xs font-medium text-[#1C1C1E]">
               {periodWindow.label}
             </span>
-            <Menu
-              aria-label="Select period"
-              align="end"
-              icon={<Calendar className="h-4 w-4 text-[#1C1C1E]" />}
-              items={periodMenuItems}
-            />
+            <PeriodMenu items={periodMenuItems} />
           </div>
         </header>
 
@@ -1000,24 +1003,24 @@ export function App() {
           </div>
         )}
 
-        {/* Horizontal 4-Screen Phone Pager */}
+        {/* Active Screen Container (renders only the active tab for fast, low-memory mobile scrolling) */}
         <div
-          className="relative flex-1 overflow-hidden"
+          ref={scrollRef}
+          className="relative flex-1 overflow-y-auto no-scrollbar"
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
         >
-          <div
-            className="flex h-full w-full transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform"
-            style={{ transform: `translate3d(-${activeIndex * 100}%, 0, 0)` }}
+          <Suspense
+            fallback={
+              <div className="px-4 py-6 space-y-3">
+                <div className="h-24 animate-pulse rounded-2xl bg-stone-200/70" />
+                <div className="h-36 animate-pulse rounded-2xl bg-stone-200/60" />
+              </div>
+            }
           >
             {/* Screen 1: Home / Overview */}
-            <div
-              ref={(el) => {
-                paneRefs.current[0] = el;
-              }}
-              aria-hidden={activeTab !== "overview"}
-              className="h-full w-full shrink-0 overflow-y-auto no-scrollbar px-4 pb-28 space-y-4"
-            >
+            {activeTab === "overview" && (
+              <div key="overview" className="keeper-tab-enter px-4 pb-28 space-y-4">
               {/* New Roommate Activity Pill */}
               {newTransactionIds.size > 0 && (
                 <div className="flex items-center justify-between gap-2 rounded-xl border border-stone-900/[0.08] bg-white px-3.5 py-2 text-xs">
@@ -1223,20 +1226,15 @@ export function App() {
               />
 
               <MonthlyRecapCard
-                recap={computeMonthlyRecap(store.transactions)}
+                recap={monthlyRecap}
                 onDownloadMonthlyPdf={handleExportLedgerPdf}
               />
-            </div>
+              </div>
+            )}
 
-            {/* Screen 2: Ledger (mounted on demand for faster initial paint) */}
-            <div
-              ref={(el) => {
-                paneRefs.current[1] = el;
-              }}
-              aria-hidden={activeTab !== "ledger"}
-              className="h-full w-full shrink-0 overflow-y-auto no-scrollbar px-4 pb-28"
-            >
-              {visitedTabs.has("ledger") && (
+            {/* Screen 2: Ledger */}
+            {activeTab === "ledger" && (
+              <div key="ledger" className="keeper-tab-enter px-4 pb-28">
                 <LedgerView
                   householdName={store.household.name}
                   transactions={store.transactions}
@@ -1251,18 +1249,12 @@ export function App() {
                     setVerifyModalOpen(true);
                   }}
                 />
-              )}
-            </div>
+              </div>
+            )}
 
-            {/* Screen 3: Budget, Recurring Bills & House Needs (mounted on demand) */}
-            <div
-              ref={(el) => {
-                paneRefs.current[2] = el;
-              }}
-              aria-hidden={activeTab !== "budget"}
-              className="h-full w-full shrink-0 overflow-y-auto no-scrollbar px-4 pb-28"
-            >
-              {visitedTabs.has("budget") && (
+            {/* Screen 3: Budget, Recurring Bills & House Needs */}
+            {activeTab === "budget" && (
+              <div key="budget" className="keeper-tab-enter px-4 pb-28">
                 <BudgetView
                   household={store.household}
                   members={store.members}
@@ -1346,18 +1338,12 @@ export function App() {
                     showToast("Bill removed");
                   }}
                 />
-              )}
-            </div>
+              </div>
+            )}
 
-            {/* Screen 4: Household (mounted on demand) */}
-            <div
-              ref={(el) => {
-                paneRefs.current[3] = el;
-              }}
-              aria-hidden={activeTab !== "household"}
-              className="h-full w-full shrink-0 overflow-y-auto no-scrollbar px-4 pb-28"
-            >
-              {visitedTabs.has("household") && (
+            {/* Screen 4: Household */}
+            {activeTab === "household" && (
+              <div key="household" className="keeper-tab-enter px-4 pb-28">
                 <HouseholdView
                   household={store.household}
                   profile={store.profile}
@@ -1377,18 +1363,12 @@ export function App() {
                     showToast("Settled all pending items");
                   }}
                 />
-              )}
-            </div>
+              </div>
+            )}
 
-            {/* Screen 5: Account & Support (mounted on demand) */}
-            <div
-              ref={(el) => {
-                paneRefs.current[4] = el;
-              }}
-              aria-hidden={activeTab !== "account"}
-              className="h-full w-full shrink-0 overflow-y-auto no-scrollbar px-4 pb-28"
-            >
-              {visitedTabs.has("account") && (
+            {/* Screen 5: Account & Support */}
+            {activeTab === "account" && (
+              <div key="account" className="keeper-tab-enter px-4 pb-28">
                 <AccountView
                   profile={store.profile}
                   householdName={store.household.name}
@@ -1441,66 +1421,72 @@ export function App() {
                   onSubmitFeedback={store.submitAppFeedback}
                   onPinHashChange={setPinHash}
                 />
-              )}
-            </div>
-          </div>
+              </div>
+            )}
+          </Suspense>
         </div>
       </div>
 
-      {/* Floating Glisse Liquid Glass Toast Feedback */}
+      {/* Floating Lightweight Frosted Glass Toast Feedback */}
       {toastMessage && (
         <div
           role="status"
           aria-live="polite"
-          data-theme="dark"
-          className="keeper-dock pointer-events-none fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] left-1/2 z-50 -translate-x-1/2 px-4"
+          className="pointer-events-none fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] left-1/2 z-50 -translate-x-1/2 px-4"
         >
-          <Glass className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-medium text-white shadow-xl whitespace-nowrap">
+          <div className="keeper-glass-dark inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-medium text-white whitespace-nowrap">
             <CheckCircle2 className="h-3.5 w-3.5 text-[#E4CCA0] shrink-0" />
             <span>{toastMessage}</span>
-          </Glass>
+          </div>
         </div>
       )}
 
-      {/* Floating Dark Liquid Glass Navigation Bar */}
+      {/* Floating Dark Frosted Glass Navigation Bar */}
       <BottomDock
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
         onOpenAdd={() => handleOpenAdd("expense")}
       />
 
-      {/* Quick Record / Edit Contribution & Expense Sheet */}
-      <AddTransactionModal
-        open={modalOpen}
-        initialType={modalInitialType}
-        prefillDraft={prefillDraft}
-        members={store.members}
-        transactions={store.transactions}
-        currentUserId={store.profile.id}
-        editingTransaction={editingTx}
-        onClose={handleCloseModal}
-        onSubmit={handleAddTransaction}
-        onUpdate={handleUpdateTransaction}
-      />
-      <NotificationsInboxModal
-        open={inboxOpen}
-        items={inbox.items}
-        unreadCount={inbox.unreadCount}
-        onClose={() => setInboxOpen(false)}
-        onMarkAllRead={handleMarkInboxRead}
-        onSelectItem={handleSelectInboxItem}
-      />
-      {/* Statement QR / ID Authenticity Verifier */}
-      <StatementVerifyModal
-        open={verifyModalOpen}
-        initialCode={verifyInitialCode}
-        householdName={store.household.name}
-        onVerify={store.verifyStatementCode}
-        onClose={() => {
-          setVerifyModalOpen(false);
-          setVerifyInitialCode(null);
-        }}
-      />
+      {/* Lazy-loaded Modals (mounted only when open) */}
+      <Suspense fallback={null}>
+        {modalOpen && (
+          <AddTransactionModal
+            open={modalOpen}
+            initialType={modalInitialType}
+            prefillDraft={prefillDraft}
+            members={store.members}
+            transactions={store.transactions}
+            currentUserId={store.profile.id}
+            editingTransaction={editingTx}
+            onClose={handleCloseModal}
+            onSubmit={handleAddTransaction}
+            onUpdate={handleUpdateTransaction}
+          />
+        )}
+        {inboxOpen && (
+          <NotificationsInboxModal
+            open={inboxOpen}
+            items={inbox.items}
+            unreadCount={inbox.unreadCount}
+            onClose={() => setInboxOpen(false)}
+            onMarkAllRead={handleMarkInboxRead}
+            onSelectItem={handleSelectInboxItem}
+          />
+        )}
+        {verifyModalOpen && (
+          <StatementVerifyModal
+            open={verifyModalOpen}
+            initialCode={verifyInitialCode}
+            householdName={store.household.name}
+            onVerify={store.verifyStatementCode}
+            onClose={() => {
+              setVerifyModalOpen(false);
+              setVerifyInitialCode(null);
+            }}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

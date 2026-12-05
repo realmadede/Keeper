@@ -143,6 +143,7 @@ export function WeeklyBarChart({
                   radius={[4, 4, 2, 2]}
                   maxBarSize={14}
                   cursor="pointer"
+                  isAnimationActive={false}
                   onClick={(_data, idx) => toggleIndex(idx)}
                 >
                   {dailySeries.map((entry, idx) => (
@@ -157,6 +158,7 @@ export function WeeklyBarChart({
                   radius={[4, 4, 2, 2]}
                   maxBarSize={14}
                   cursor="pointer"
+                  isAnimationActive={false}
                   onClick={(_data, idx) => toggleIndex(idx)}
                 >
                   {dailySeries.map((entry, idx) => (

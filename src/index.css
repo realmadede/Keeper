@@ -103,9 +103,46 @@
 
 @media (prefers-reduced-motion: reduce) {
   .keeper-pin-shake,
-  .keeper-shake {
+  .keeper-shake,
+  .keeper-tab-enter {
     animation: none;
   }
+}
+
+/* Lightweight frosted glass: keeps the translucent glass rim & soft frost without heavy SVG refraction */
+.keeper-glass {
+  background: rgba(255, 255, 255, 0.88);
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+  border: 1px solid rgba(28, 28, 30, 0.09);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.82),
+    0 4px 14px rgba(28, 28, 30, 0.06);
+}
+
+.keeper-glass-dark {
+  background: rgba(28, 28, 30, 0.88);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 12px 28px rgba(15, 23, 42, 0.28);
+}
+
+@keyframes keeper-tab-in {
+  from {
+    opacity: 0.72;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.keeper-tab-enter {
+  animation: keeper-tab-in 0.14s ease-out both;
 }
 
 .keeper-dock[data-theme="dark"] {
