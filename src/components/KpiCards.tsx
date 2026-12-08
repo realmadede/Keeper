@@ -4,6 +4,7 @@ interface KpiCardsProps {
   totalSpent: number;
   totalContributed: number;
   appliedAdvanceCredit?: number;
+  reservedForFutureWeeks?: number;
   remainingBalance: number;
   allTimeBalance: number;
   periodLabel: string;
@@ -42,6 +43,7 @@ export function KpiCards({
   totalSpent,
   totalContributed,
   appliedAdvanceCredit = 0,
+  reservedForFutureWeeks = 0,
   remainingBalance,
   allTimeBalance,
   periodLabel,
@@ -89,7 +91,11 @@ export function KpiCards({
           {formatTZS(totalContributed)}
         </div>
         <div className="mt-1">
-          {appliedAdvanceCredit > 0 ? (
+          {reservedForFutureWeeks > 0 ? (
+            <span className="text-[11px] font-medium text-[#8F703F] tabular-nums">
+              {formatTZS(reservedForFutureWeeks)} saved for next weeks
+            </span>
+          ) : appliedAdvanceCredit > 0 ? (
             <span className="text-[11px] font-medium text-[#8F703F] tabular-nums">
               Includes {formatTZS(appliedAdvanceCredit)} paid early
             </span>

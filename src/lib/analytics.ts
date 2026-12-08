@@ -57,6 +57,7 @@ export interface MemberContributionStatus {
 
 export interface WeeklySummary {
   totalContributed: number;
+  reservedForFutureWeeks: number;
   appliedAdvanceCredit: number;
   effectiveTotalContributed: number;
   totalSpent: number;
@@ -656,21 +657,35 @@ export function computePeriodSummary(
 
   const allTimeBalance = computeAllTimeBalance(transactions);
   const priorPoolBalance = Math.max(0, allTimeBalance - (totalContributed - totalSpent));
-  const totalMemberCarryOver = memberStatuses.reduce((sum, s) => sum + s.carryOverCredit, 0);
+  const isWeeklyWithShare = currentPeriod.kind === "week" && memberWeeklyShare > 0;
+  let reservedForFutureWeeks = 0;
+  let rawAppliedAdvance = 0;
+  if (isWeeklyWithShare) {
+    for (const s of memberStatuses) {
+      const neededFromThisWeekCash = Math.max(
+        0,
+        s.expectedShare + s.priorShortfall - s.carryOverCredit,
+      );
+      reservedForFutureWeeks += Math.max(0, s.contributedThisWeek - neededFromThisWeekCash);
+      rawAppliedAdvance += Math.min(
+        s.carryOverCredit,
+        Math.max(0, s.expectedShare - s.contributedThisWeek),
+      );
+    }
+    reservedForFutureWeeks = Math.min(reservedForFutureWeeks, totalContributed);
+  }
   const boostedWeeklyTarget = (weeklyBudgetTarget ?? 0) + (activeWeekBoost?.extraTotal ?? 0);
   const houseExpectedPool = Math.max(boostedWeeklyTarget, expectedShare * members.length);
   const appliedAdvanceCredit =
-    currentPeriod.kind === "week" && houseExpectedPool > 0
-      ? Math.min(
-          totalMemberCarryOver,
-          Math.max(0, houseExpectedPool - totalContributed),
-          priorPoolBalance,
-        )
+    isWeeklyWithShare && houseExpectedPool > 0
+      ? Math.min(rawAppliedAdvance, priorPoolBalance)
       : 0;
-  const effectiveTotalContributed = totalContributed + appliedAdvanceCredit;
+  const effectiveTotalContributed =
+    totalContributed - reservedForFutureWeeks + appliedAdvanceCredit;
 
   return {
     totalContributed,
+    reservedForFutureWeeks,
     appliedAdvanceCredit,
     effectiveTotalContributed,
     totalSpent,

@@ -1184,6 +1184,7 @@ export function App() {
                 totalSpent={summary.totalSpent}
                 totalContributed={summary.effectiveTotalContributed}
                 appliedAdvanceCredit={summary.appliedAdvanceCredit}
+                reservedForFutureWeeks={summary.reservedForFutureWeeks}
                 remainingBalance={summary.remainingBalance}
                 allTimeBalance={summary.allTimeBalance}
                 periodLabel={periodWindow.label}
@@ -1198,6 +1199,7 @@ export function App() {
                 comparisonLabel={periodWindow.comparisonLabel}
                 spentDeltaPct={summary.spentDeltaPct}
                 appliedAdvanceCredit={summary.appliedAdvanceCredit}
+                reservedForFutureWeeks={summary.reservedForFutureWeeks}
               />
 
               <CategoryBreakdown
