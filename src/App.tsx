@@ -1,9 +1,12 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type TouchEvent } from "react";
+import { Glass, Menu, type MenuEntry } from "glisse";
 import {
   AlertTriangle,
   Award,
   Bell,
+  Calendar,
   CalendarClock,
+  Check,
   CheckCircle2,
   ChevronLeft,
   Copy,
@@ -21,7 +24,6 @@ import { KpiCards } from "./components/KpiCards";
 import { SoftButton } from "./components/LightControls";
 import { LoadingSkeleton } from "./components/LoadingSkeleton";
 import { MonthlyRecapCard } from "./components/MonthlyRecapCard";
-import { PeriodMenu, type PeriodMenuOption } from "./components/PeriodMenu";
 import {
   getPinLockDelaySeconds,
   getStoredPinHash,
@@ -870,22 +872,26 @@ export function App() {
     );
   }
 
-  const periodOption = (key: PeriodKey, dividerBefore = false): PeriodMenuOption => {
+  const periodOption = (key: PeriodKey): MenuEntry => {
     const win = getPeriodWindow(key, new Date(), weekStartInfo.startDay);
     return {
-      key,
       label: win.label,
-      selected: key === periodKey,
-      dividerBefore,
+      icon:
+        key === periodKey ? (
+          <Check className="h-3.5 w-3.5" />
+        ) : (
+          <Calendar className="h-3.5 w-3.5" />
+        ),
       onSelect: () => setPeriodKey(key),
     };
   };
 
-  const periodMenuItems: PeriodMenuOption[] = [
+  const periodMenuItems: MenuEntry[] = [
     periodOption("this_week"),
     periodOption("last_week"),
     periodOption("two_weeks_ago"),
-    periodOption("this_month", true),
+    "separator",
+    periodOption("this_month"),
     periodOption("last_month"),
   ];
 
@@ -949,10 +955,15 @@ export function App() {
                 <RotateCw className={`h-3.5 w-3.5 ${store.refreshing ? "animate-spin" : ""}`} />
               </button>
             )}
-            <span className="keeper-glass max-w-[96px] truncate rounded-xl px-2.5 py-1 text-xs font-medium text-[#1C1C1E]">
+            <span className="max-w-[96px] truncate rounded-xl border border-stone-900/[0.08] bg-white px-2.5 py-1 text-xs font-medium text-[#1C1C1E]">
               {periodWindow.label}
             </span>
-            <PeriodMenu items={periodMenuItems} />
+            <Menu
+              aria-label="Select period"
+              align="end"
+              icon={<Calendar className="h-4 w-4 text-[#1C1C1E]" />}
+              items={periodMenuItems}
+            />
           </div>
         </header>
 
@@ -1427,21 +1438,22 @@ export function App() {
         </div>
       </div>
 
-      {/* Floating Lightweight Frosted Glass Toast Feedback */}
+      {/* Floating Glisse Liquid Glass Toast Feedback */}
       {toastMessage && (
         <div
           role="status"
           aria-live="polite"
-          className="pointer-events-none fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] left-1/2 z-50 -translate-x-1/2 px-4"
+          data-theme="dark"
+          className="keeper-dock pointer-events-none fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] left-1/2 z-50 -translate-x-1/2 px-4"
         >
-          <div className="keeper-glass-dark inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-medium text-white whitespace-nowrap">
+          <Glass className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-medium text-white shadow-xl whitespace-nowrap">
             <CheckCircle2 className="h-3.5 w-3.5 text-[#E4CCA0] shrink-0" />
             <span>{toastMessage}</span>
-          </div>
+          </Glass>
         </div>
       )}
 
-      {/* Floating Dark Frosted Glass Navigation Bar */}
+      {/* Floating Dark Liquid Glass Navigation Bar */}
       <BottomDock
         activeTab={activeTab}
         onSelectTab={handleSelectTab}

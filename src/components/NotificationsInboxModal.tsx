@@ -77,14 +77,14 @@ export function NotificationsInboxModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/35 p-3 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/35 backdrop-blur-xs p-3 sm:p-4"
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Household notifications"
-        className="keeper-glass w-full max-w-[430px] max-h-[82dvh] flex flex-col overflow-hidden rounded-[20px] shadow-2xl"
+        className="w-full max-w-[430px] max-h-[82dvh] flex flex-col overflow-hidden rounded-[20px] border border-stone-900/10 bg-white/95 shadow-2xl backdrop-blur-md"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

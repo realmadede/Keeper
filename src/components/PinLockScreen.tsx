@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Glass } from "glisse";
 import { Delete, Fingerprint } from "lucide-react";
 import {
   checkBiometricAvailable,
@@ -183,17 +184,17 @@ export function PinLockScreen({ expectedHash, onUnlock }: PinLockScreenProps) {
         paddingBottom: "max(env(safe-area-inset-bottom, 0px), 32px)",
       }}
     >
-      {/* Subtle warm-gold ambient glow behind the logo (radial gradient only, zero blur-3xl GPU pass) */}
+      {/* Subtle warm-gold ambient glow behind the logo */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-24 left-1/2 h-80 w-80 -translate-x-1/2 rounded-full opacity-55"
+        className="pointer-events-none absolute -top-24 left-1/2 h-72 w-72 -translate-x-1/2 rounded-full opacity-55 blur-3xl"
         style={{
           background:
-            "radial-gradient(circle, rgba(214, 181, 124, 0.32) 0%, rgba(214, 181, 124, 0) 68%)",
+            "radial-gradient(circle, rgba(214, 181, 124, 0.34) 0%, rgba(214, 181, 124, 0) 70%)",
         }}
       />
 
-      {/* Upper Area: Logo, Single Title, and 4-Dot Frosted Pill */}
+      {/* Upper Area: Logo, Single Title, and 4-Dot Glisse Pill */}
       <div className="relative z-10 flex flex-1 flex-col items-center justify-center text-center">
         <KeeperLogo
           size={58}
@@ -210,7 +211,7 @@ export function PinLockScreen({ expectedHash, onUnlock }: PinLockScreenProps) {
           </h1>
         </div>
 
-        {/* 4 Clean Circular Dots inside a Lightweight Frosted Glass Pill */}
+        {/* 4 Clean Circular Dots inside a Single Subtle Glisse Pill */}
         <div
           ref={pillRef}
           onAnimationEnd={(e) => {
@@ -220,7 +221,7 @@ export function PinLockScreen({ expectedHash, onUnlock }: PinLockScreenProps) {
           }}
           className="mt-5 flex justify-center"
         >
-          <div className="keeper-glass inline-flex h-12 items-center justify-center gap-5 rounded-full px-7">
+          <Glass className="inline-flex h-12 items-center justify-center gap-5 rounded-full px-7">
             {[0, 1, 2, 3].map((idx) => {
               const filled = idx < digits.length;
               const showChar = filled && revealedIndex === idx && !error;
@@ -245,7 +246,7 @@ export function PinLockScreen({ expectedHash, onUnlock }: PinLockScreenProps) {
                 </span>
               );
             })}
-          </div>
+          </Glass>
         </div>
       </div>
 
