@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, XAxis, YAxis } from "recharts";
 import type { DailyBarPoint } from "../lib/analytics";
 import { formatCompactTZS, formatFullDayLabel, formatTZS } from "../lib/format";
 
@@ -9,6 +8,15 @@ interface WeeklyBarChartProps {
   comparisonLabel: string;
   spentDeltaPct: number | null;
   appliedAdvanceCredit?: number;
+}
+
+function computeNiceAxisMax(maxVal: number): number {
+  if (!Number.isFinite(maxVal) || maxVal <= 0) return 4;
+  const rawStep = maxVal / 4;
+  const magnitude = Math.pow(10, Math.floor(Math.log10(rawStep)));
+  const normalized = rawStep / magnitude;
+  const niceNorm = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 2.5 ? 2.5 : normalized <= 5 ? 5 : 10;
+  return niceNorm * magnitude * 4;
 }
 
 export function WeeklyBarChart({
@@ -44,6 +52,13 @@ export function WeeklyBarChart({
   const toggleIndex = (idx: number) => {
     setSelectedIndex((prev) => (prev === idx ? null : idx));
   };
+
+  const maxDataVal = dailySeries.reduce(
+    (max, d) => Math.max(max, d.contributed, d.spent),
+    0,
+  );
+  const yMax = computeNiceAxisMax(maxDataVal);
+  const yTicks = [yMax, yMax * 0.75, yMax * 0.5, yMax * 0.25, 0];
 
   return (
     <section className="rounded-2xl border border-stone-900/[0.08] bg-white p-4">
@@ -103,73 +118,90 @@ export function WeeklyBarChart({
             </div>
           </div>
 
-          <div className="h-[196px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={dailySeries}
-                margin={{ top: 8, right: 4, left: -16, bottom: 0 }}
-                barGap={4}
-                barCategoryGap="24%"
-                onClick={(state) => {
-                  if (typeof state?.activeTooltipIndex === "number") {
-                    toggleIndex(state.activeTooltipIndex);
-                  }
-                }}
-              >
-                <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="#EFECE6" />
-                <XAxis
-                  dataKey="dayShort"
-                  axisLine={false}
-                  tickLine={false}
-                  tick={{
-                    fill: "#8E8E93",
-                    fontSize: 11,
-                    fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-                  }}
-                />
-                <YAxis
-                  axisLine={false}
-                  tickLine={false}
-                  tickFormatter={(v: number) => (v === 0 ? "0" : formatCompactTZS(v))}
-                  tick={{
-                    fill: "#8E8E93",
-                    fontSize: 11,
-                    fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-                  }}
-                  width={44}
-                />
-                <Bar
-                  dataKey="contributed"
-                  radius={[4, 4, 2, 2]}
-                  maxBarSize={14}
-                  cursor="pointer"
-                  isAnimationActive={false}
-                  onClick={(_data, idx) => toggleIndex(idx)}
+          {/* Instant zero-dependency paired bar chart (no Recharts bundle or layout skeleton delay) */}
+          <div className="w-full select-none pt-1">
+            <div className="flex items-stretch gap-2">
+              {/* Y-Axis ticks */}
+              <div className="flex h-[164px] w-10 shrink-0 flex-col justify-between text-right font-mono text-[11px] leading-none text-[#8E8E93] tabular-nums">
+                {yTicks.map((tick, idx) => (
+                  <span key={idx}>{tick === 0 ? "0" : formatCompactTZS(tick)}</span>
+                ))}
+              </div>
+
+              {/* Plot Area */}
+              <div className="relative flex-1 h-[164px]">
+                {/* Horizontal dashed gridlines */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 flex flex-col justify-between"
                 >
-                  {dailySeries.map((entry, idx) => (
-                    <Cell
-                      key={`c-${entry.iso}`}
-                      fill={selectedIndex === null || idx === selectedIndex ? "#C6A87C" : "#E7E5E4"}
-                    />
+                  {[0, 1, 2, 3].map((row) => (
+                    <div key={row} className="w-full border-t border-dashed border-[#EFECE6]" />
                   ))}
-                </Bar>
-                <Bar
-                  dataKey="spent"
-                  radius={[4, 4, 2, 2]}
-                  maxBarSize={14}
-                  cursor="pointer"
-                  isAnimationActive={false}
-                  onClick={(_data, idx) => toggleIndex(idx)}
-                >
-                  {dailySeries.map((entry, idx) => (
-                    <Cell
-                      key={`s-${entry.iso}`}
-                      fill={selectedIndex === null || idx === selectedIndex ? "#1C1C1E" : "#D6D3D1"}
-                    />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
+                  <div className="w-full border-t border-[#EFECE6]" />
+                </div>
+
+                {/* Interactive Bar Columns */}
+                <div className="relative z-10 flex h-full items-end justify-between gap-1 px-1">
+                  {dailySeries.map((entry, idx) => {
+                    const isActive = selectedIndex === null || idx === selectedIndex;
+                    const contribPct =
+                      entry.contributed > 0
+                        ? Math.max(3, Math.min(100, (entry.contributed / yMax) * 100))
+                        : 0;
+                    const spentPct =
+                      entry.spent > 0
+                        ? Math.max(3, Math.min(100, (entry.spent / yMax) * 100))
+                        : 0;
+
+                    return (
+                      <button
+                        key={entry.iso}
+                        type="button"
+                        aria-label={`${entry.dayShort}: contributed ${formatTZS(entry.contributed)}, spent ${formatTZS(entry.spent)}`}
+                        aria-pressed={selectedIndex === idx}
+                        onClick={() => toggleIndex(idx)}
+                        className="flex h-full flex-1 items-end justify-center gap-1 rounded-t-md focus-visible:outline-2 focus-visible:outline-stone-900 cursor-pointer"
+                      >
+                        <span
+                          className="w-2.5 sm:w-3 max-w-[14px] rounded-t-[4px] rounded-b-[2px] transition-colors duration-150"
+                          style={{
+                            height: `${contribPct}%`,
+                            backgroundColor: isActive ? "#C6A87C" : "#E7E5E4",
+                          }}
+                        />
+                        <span
+                          className="w-2.5 sm:w-3 max-w-[14px] rounded-t-[4px] rounded-b-[2px] transition-colors duration-150"
+                          style={{
+                            height: `${spentPct}%`,
+                            backgroundColor: isActive ? "#1C1C1E" : "#D6D3D1",
+                          }}
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* X-Axis labels */}
+            <div className="flex items-center justify-between gap-1 pl-12 pr-1 pt-2">
+              {dailySeries.map((entry, idx) => {
+                const isSelected = selectedIndex === idx;
+                return (
+                  <button
+                    key={`x-${entry.iso}`}
+                    type="button"
+                    onClick={() => toggleIndex(idx)}
+                    className={`flex-1 text-center font-mono text-[11px] leading-none cursor-pointer ${
+                      isSelected ? "font-semibold text-[#1C1C1E]" : "text-[#8E8E93]"
+                    }`}
+                  >
+                    {entry.dayShort}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </>
       )}

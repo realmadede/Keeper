@@ -84,18 +84,83 @@ describe("offlineQueue", () => {
     expect(isLikelyNetworkError(new Error("new row violates check constraint"))).toBe(false);
   });
 
-  it("persists and restores the last signed-in user snapshot for instant offline boot", () => {
+  it("persists and restores the last signed-in user snapshot with transactions, needs, and activity logs", () => {
+    const profile = {
+      id: "u1",
+      full_name: "Amani",
+      email: "amani@example.com",
+      avatar_color: "#BFA377",
+    };
     saveHouseholdSnapshot("u1", {
-      profile: { id: "u1", full_name: "Amani", email: "amani@example.com", avatar_color: "#BFA377" },
-      household: null,
-      members: [],
-      transactions: [],
-      needs: [],
+      profile,
+      household: {
+        id: "h1",
+        name: "Kijitonyama House",
+        currency: "TZS",
+        weekly_budget_target: 45000,
+        member_weekly_share: 15000,
+        invite_code: "ABCD1234",
+        created_by: "u1",
+        created_at: "2026-11-01T00:00:00Z",
+      },
+      members: [
+        {
+          household_id: "h1",
+          user_id: "u1",
+          role: "admin",
+          joined_at: "2026-11-01T00:00:00Z",
+          profile,
+        },
+      ],
+      transactions: [
+        {
+          id: "tx-1",
+          household_id: "h1",
+          recorded_by: "u1",
+          paid_by: "u1",
+          type: "expense",
+          amount: 12000,
+          category: "food",
+          description: "Groceries",
+          transaction_date: "2026-12-08",
+          created_at: "2026-12-08T08:00:00Z",
+          updated_at: null,
+        },
+      ],
+      needs: [
+        {
+          id: "need-1",
+          household_id: "h1",
+          added_by: "u1",
+          title: "Cooking oil",
+          category: "food",
+          is_bought: false,
+          bought_at: null,
+          created_at: "2026-12-08T08:00:00Z",
+        },
+      ],
       bills: [],
       billPayments: [],
+      activityLogs: [
+        {
+          id: "log-1",
+          household_id: "h1",
+          actor_id: "u1",
+          actor_name: "Amani",
+          action: "transaction.created",
+          entity_type: "transaction",
+          summary: "Added Groceries",
+          created_at: "2026-12-08T08:00:00Z",
+        },
+      ],
     });
     const loaded = loadLastHouseholdSnapshot();
     expect(loaded?.profile?.id).toBe("u1");
+    expect(loaded?.household?.id).toBe("h1");
+    expect(loaded?.transactions).toHaveLength(1);
+    expect(loaded?.transactions[0]?.description).toBe("Groceries");
+    expect(loaded?.needs).toHaveLength(1);
+    expect(loaded?.activityLogs).toHaveLength(1);
 
     clearLastUserId();
     expect(loadLastHouseholdSnapshot()).toBeNull();
