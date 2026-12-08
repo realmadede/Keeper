@@ -20,6 +20,7 @@ import type { TransactionPrefill } from "./components/AddTransactionModal";
 import { AndroidOnboarding } from "./components/AndroidOnboarding";
 import { AuthScreen } from "./components/AuthScreen";
 import { BottomDock } from "./components/BottomDock";
+import { CategoryBreakdown } from "./components/CategoryBreakdown";
 import { HouseholdOnboarding } from "./components/HouseholdOnboarding";
 import { KeeperLogo } from "./components/KeeperLogo";
 import { KpiCards } from "./components/KpiCards";
@@ -35,15 +36,10 @@ import {
 } from "./components/PinLockScreen";
 import { TransactionList } from "./components/TransactionList";
 import { UpdateAvailableScreen } from "./components/UpdateAvailableScreen";
+import { WeeklyBarChart } from "./components/WeeklyBarChart";
 import { WelcomeVersionModal } from "./components/WelcomeVersionModal";
 
-// Lazy-load non-home tabs, modals, and charts so initial startup bundle stays small and fast
-const WeeklyBarChart = lazy(() =>
-  import("./components/WeeklyBarChart").then((m) => ({ default: m.WeeklyBarChart })),
-);
-const CategoryBreakdown = lazy(() =>
-  import("./components/CategoryBreakdown").then((m) => ({ default: m.CategoryBreakdown })),
-);
+// Lazy-load non-home tabs and modals so Home renders instantly with zero chart skeletons
 const LedgerView = lazy(() =>
   import("./components/LedgerView").then((m) => ({ default: m.LedgerView })),
 );
@@ -1480,34 +1476,22 @@ export function App() {
                 contributedDeltaPct={summary.contributedDeltaPct}
               />
 
-              <Suspense
-                fallback={
-                  <div className="h-[260px] rounded-2xl border border-stone-900/[0.08] bg-white p-4 animate-pulse" />
-                }
-              >
-                <WeeklyBarChart
-                  dailySeries={summary.dailySeries}
-                  periodKind={periodWindow.kind}
-                  comparisonLabel={periodWindow.comparisonLabel}
-                  spentDeltaPct={summary.spentDeltaPct}
-                  appliedAdvanceCredit={summary.appliedAdvanceCredit}
-                />
-              </Suspense>
+              <WeeklyBarChart
+                dailySeries={summary.dailySeries}
+                periodKind={periodWindow.kind}
+                comparisonLabel={periodWindow.comparisonLabel}
+                spentDeltaPct={summary.spentDeltaPct}
+                appliedAdvanceCredit={summary.appliedAdvanceCredit}
+              />
 
-              <Suspense
-                fallback={
-                  <div className="h-[220px] rounded-2xl border border-stone-900/[0.08] bg-white p-4 animate-pulse" />
-                }
-              >
-                <CategoryBreakdown
-                  categories={summary.categories}
-                  totalSpent={summary.totalSpent}
-                  periodKind={periodWindow.kind}
-                  comparisonLabel={periodWindow.comparisonLabel}
-                  spentDeltaPct={summary.spentDeltaPct}
-                  onViewAll={() => handleSelectTab("ledger")}
-                />
-              </Suspense>
+              <CategoryBreakdown
+                categories={summary.categories}
+                totalSpent={summary.totalSpent}
+                periodKind={periodWindow.kind}
+                comparisonLabel={periodWindow.comparisonLabel}
+                spentDeltaPct={summary.spentDeltaPct}
+                onViewAll={() => handleSelectTab("ledger")}
+              />
 
               <TransactionList
                 title="Recent activity"

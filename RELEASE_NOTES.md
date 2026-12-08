@@ -1,3 +1,4 @@
-- Restored the clean, smooth v1.4.1 look across the dock, header, and buttons without heavy frosted glass.
-- Fast scrolling and tab switching on Oppo, Redmi, and Samsung phones.
-- Live push notifications, roommate remind button, notifications inbox, and quick-pick frequent expenses.
+- Instant app startup with real cached transactions, needs, bills, and activity logs right on open (fixed bug where cached entries saved empty).
+- Removed Home screen chart skeleton flashes by replacing the heavy 400 kB chart library with an instant lightweight chart.
+- Cut cold-start server loading in half (2 parallel roundtrips instead of 4) and kept cache updated immediately after local edits.
+- Clean, fast v1.4.1 look across Oppo, Redmi, and Samsung phones.

@@ -283,6 +283,20 @@ function mergeQueuedIntoSnapshot(
   };
 }
 
+function hasStoredSupabaseSession(): boolean {
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && /^sb-.*-auth-token$/.test(key) && localStorage.getItem(key)) {
+        return true;
+      }
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return false;
+}
+
 export function useKeeperStore(): KeeperStore {
   const initialSnapshotRef = useRef<OfflineHouseholdSnapshot | null | undefined>(undefined);
   if (initialSnapshotRef.current === undefined) {
@@ -313,7 +327,10 @@ export function useKeeperStore(): KeeperStore {
   const [billPayments, setBillPayments] = useState<BillPaymentRecord[]>(
     () => bootSnap?.billPayments ?? [],
   );
-  const [activityLogs, setActivityLogs] = useState<HouseholdActivityLog[]>([]);
+  const [activityLogs, setActivityLogs] = useState<HouseholdActivityLog[]>(
+    () => bootSnap?.activityLogs ?? [],
+  );
+  const snapshotSyncReadyRef = useRef(false);
 
   const recordActivityLog = useCallback(
     async (
@@ -416,6 +433,9 @@ export function useKeeperStore(): KeeperStore {
           setNeeds(cached.needs);
           setBills(cached.bills);
           setBillPayments(cached.billPayments);
+          if (Array.isArray(cached.activityLogs)) {
+            setActivityLogs(cached.activityLogs);
+          }
           setPendingSyncCount(loadOfflineQueue().length);
           return true;
         };
@@ -450,6 +470,7 @@ export function useKeeperStore(): KeeperStore {
           return;
         }
 
+        let fallbackProfile: Profile | null = null;
         if (profileRes.data) {
           setProfile(profileRes.data as Profile);
         } else if (fallbackUser) {
@@ -458,12 +479,13 @@ export function useKeeperStore(): KeeperStore {
             (typeof meta.full_name === "string" && meta.full_name.trim()) ||
             (typeof meta.name === "string" && meta.name.trim()) ||
             (fallbackUser.email ? fallbackUser.email.split("@")[0] : "Member");
-          setProfile({
+          fallbackProfile = {
             id: userId,
             full_name: rawName.slice(0, 80),
             email: fallbackUser.email ?? "",
             avatar_color: "#BFA377",
-          });
+          };
+          setProfile(fallbackProfile);
         }
 
         const activeHouseholdId = membershipRes.data?.[0]?.household_id as string | undefined;
@@ -473,40 +495,56 @@ export function useKeeperStore(): KeeperStore {
           setTransactions([]);
           setNeeds([]);
           setBills([]);
+          setBillPayments([]);
+          setActivityLogs([]);
           return;
         }
 
-        // Roundtrip 2 (parallelized): all household tables at once
-        const [householdRes, membersRes, txRes, needsRes, billsRes] = await Promise.all([
-          supabase.from("households").select("*").eq("id", activeHouseholdId).single(),
-          supabase
-            .from("household_members")
-            .select("household_id, user_id, role, joined_at, profile:profiles(id, full_name, email, avatar_color)")
-            .eq("household_id", activeHouseholdId)
-            .order("joined_at", { ascending: true }),
-          supabase
-            .from("transactions")
-            .select(
-              "*, recorder:profiles!transactions_recorded_by_fkey(id, full_name, email, avatar_color), payer:profiles!transactions_paid_by_fkey(id, full_name, email, avatar_color)",
-            )
-            .eq("household_id", activeHouseholdId)
-            .order("transaction_date", { ascending: false })
-            .order("created_at", { ascending: false })
-            .limit(500),
-          supabase
-            .from("household_needs")
-            .select("*, adder:profiles!household_needs_added_by_fkey(id, full_name, email, avatar_color)")
-            .eq("household_id", activeHouseholdId)
-            .order("is_bought", { ascending: true })
-            .order("created_at", { ascending: false })
-            .limit(200),
-          supabase
-            .from("recurring_bills")
-            .select("*")
-            .eq("household_id", activeHouseholdId)
-            .order("due_day", { ascending: true })
-            .limit(100),
-        ]);
+        // Roundtrip 2 (parallelized): all household tables at once (2 RTTs total instead of 4)
+        const [householdRes, membersRes, txRes, needsRes, billsRes, bpRes, actRes] =
+          await Promise.all([
+            supabase.from("households").select("*").eq("id", activeHouseholdId).single(),
+            supabase
+              .from("household_members")
+              .select("household_id, user_id, role, joined_at, profile:profiles(id, full_name, email, avatar_color)")
+              .eq("household_id", activeHouseholdId)
+              .order("joined_at", { ascending: true }),
+            supabase
+              .from("transactions")
+              .select(
+                "*, recorder:profiles!transactions_recorded_by_fkey(id, full_name, email, avatar_color), payer:profiles!transactions_paid_by_fkey(id, full_name, email, avatar_color)",
+              )
+              .eq("household_id", activeHouseholdId)
+              .order("transaction_date", { ascending: false })
+              .order("created_at", { ascending: false })
+              .limit(500),
+            supabase
+              .from("household_needs")
+              .select("*, adder:profiles!household_needs_added_by_fkey(id, full_name, email, avatar_color)")
+              .eq("household_id", activeHouseholdId)
+              .order("is_bought", { ascending: true })
+              .order("created_at", { ascending: false })
+              .limit(200),
+            supabase
+              .from("recurring_bills")
+              .select("*")
+              .eq("household_id", activeHouseholdId)
+              .order("due_day", { ascending: true })
+              .limit(100),
+            supabase
+              .from("bill_payments")
+              .select("*")
+              .eq("household_id", activeHouseholdId)
+              .order("paid_date", { ascending: false })
+              .order("created_at", { ascending: false })
+              .limit(200),
+            supabase
+              .from("household_activity_logs")
+              .select("*")
+              .eq("household_id", activeHouseholdId)
+              .order("created_at", { ascending: false })
+              .limit(80),
+          ]);
 
         if (householdRes.error) {
           if (isLikelyNetworkError(householdRes.error) && hydrateFromCache()) {
@@ -526,7 +564,7 @@ export function useKeeperStore(): KeeperStore {
         const resolvedWeeklyBoosts = Array.isArray(h.weekly_boosts)
           ? (h.weekly_boosts as WeeklyBoostEntry[])
           : loadLocalWeeklyBoosts(String(h.id));
-        setHousehold({
+        const resolvedHousehold: Household = {
           ...h,
           currency: "TZS",
           weekly_budget_target: Number(h.weekly_budget_target),
@@ -534,11 +572,13 @@ export function useKeeperStore(): KeeperStore {
           overspend_plan: resolvedOverspendPlan,
           surplus_plan: resolvedSurplusPlan,
           weekly_boosts: resolvedWeeklyBoosts,
-        });
+        };
+        setHousehold(resolvedHousehold);
 
         const profileMap = new Map<string, Profile>();
+        let normalizedMembers: HouseholdMember[] = [];
         if (membersRes.data) {
-          const normalizedMembers: HouseholdMember[] = membersRes.data
+          normalizedMembers = membersRes.data
             .map((row: Record<string, unknown>) => {
               const prof = Array.isArray(row.profile) ? row.profile[0] : row.profile;
               if (!prof) return null;
@@ -556,8 +596,9 @@ export function useKeeperStore(): KeeperStore {
           setMembers(normalizedMembers);
         }
 
+        let normalizedTx: Transaction[] = [];
         if (txRes.data) {
-          const normalizedTx: Transaction[] = txRes.data.map((row: Record<string, unknown>) => {
+          normalizedTx = txRes.data.map((row: Record<string, unknown>) => {
             const rec = Array.isArray(row.recorder) ? row.recorder[0] : row.recorder;
             const pay = Array.isArray(row.payer) ? row.payer[0] : row.payer;
             const recordedById = String(row.recorded_by);
@@ -578,9 +619,9 @@ export function useKeeperStore(): KeeperStore {
               payer: (pay as Profile | undefined) ?? (paidById ? profileMap.get(paidById) : undefined),
             };
           });
-          setTransactions(normalizedTx);
         }
 
+        let normalizedNeeds: HouseholdNeed[] = [];
         if (needsRes.data) {
           type LocalNeedMeta = {
             quantity?: string | null;
@@ -598,7 +639,7 @@ export function useKeeperStore(): KeeperStore {
           } catch {
             // Ignore localStorage parse error
           }
-          const normalizedNeeds: HouseholdNeed[] = needsRes.data.map((row: Record<string, unknown>) => {
+          normalizedNeeds = needsRes.data.map((row: Record<string, unknown>) => {
             const id = String(row.id);
             const adder = Array.isArray(row.adder) ? row.adder[0] : row.adder;
             const addedBy = row.added_by ? String(row.added_by) : null;
@@ -648,9 +689,9 @@ export function useKeeperStore(): KeeperStore {
               adder: (adder as Profile | undefined) ?? (addedBy ? profileMap.get(addedBy) : undefined),
             };
           });
-          setNeeds(normalizedNeeds);
         }
 
+        let normalizedBills: RecurringBill[] = [];
         if (billsRes.data) {
           let localIntervals: Record<string, number> = {};
           let localMeta: Record<
@@ -680,7 +721,7 @@ export function useKeeperStore(): KeeperStore {
           } catch {
             // Ignore localStorage parse error
           }
-          const normalizedBills: RecurringBill[] = billsRes.data.map((row: Record<string, unknown>) => {
+          normalizedBills = billsRes.data.map((row: Record<string, unknown>) => {
             const id = String(row.id);
             const dbInterval = Number(row.interval_months);
             const intervalMonths =
@@ -729,15 +770,7 @@ export function useKeeperStore(): KeeperStore {
         }
 
         let resolvedBillPayments: BillPaymentRecord[] = [];
-        // Load historical bill payments (DB table with automatic localStorage fallback)
         try {
-          const bpRes = await supabase
-            .from("bill_payments")
-            .select("*")
-            .eq("household_id", activeHouseholdId)
-            .order("paid_date", { ascending: false })
-            .order("created_at", { ascending: false })
-            .limit(200);
           if (bpRes.data && !bpRes.error) {
             resolvedBillPayments = bpRes.data.map((row: Record<string, unknown>) => ({
               id: String(row.id),
@@ -765,147 +798,109 @@ export function useKeeperStore(): KeeperStore {
           // Ignore if bill_payments table not created yet
         }
 
-        // Load household activity log (DB table with automatic localStorage fallback)
+        let resolvedActivityLogs: HouseholdActivityLog[] = [];
         try {
-          const actRes = await supabase
-            .from("household_activity_logs")
-            .select("*")
-            .eq("household_id", activeHouseholdId)
-            .order("created_at", { ascending: false })
-            .limit(80);
           if (actRes.data && !actRes.error) {
-            setActivityLogs(
-              actRes.data.map((row: Record<string, unknown>) => ({
-                id: String(row.id),
-                household_id: String(row.household_id),
-                actor_id: row.actor_id ? String(row.actor_id) : null,
-                actor_name: String(row.actor_name ?? "Member"),
-                action: String(row.action ?? ""),
-                entity_type: String(row.entity_type ?? ""),
-                summary: String(row.summary ?? ""),
-                details:
-                  row.details && typeof row.details === "object"
-                    ? (row.details as Record<string, unknown>)
-                    : null,
-                created_at: String(row.created_at),
-              })),
-            );
+            resolvedActivityLogs = actRes.data.map((row: Record<string, unknown>) => ({
+              id: String(row.id),
+              household_id: String(row.household_id),
+              actor_id: row.actor_id ? String(row.actor_id) : null,
+              actor_name: String(row.actor_name ?? "Member"),
+              action: String(row.action ?? ""),
+              entity_type: String(row.entity_type ?? ""),
+              summary: String(row.summary ?? ""),
+              details:
+                row.details && typeof row.details === "object"
+                  ? (row.details as Record<string, unknown>)
+                  : null,
+              created_at: String(row.created_at),
+            }));
+            setActivityLogs(resolvedActivityLogs);
           } else {
             const rawLocal = localStorage.getItem("keeper_activity_logs_v1");
             if (rawLocal) {
               const parsed = JSON.parse(rawLocal) as HouseholdActivityLog[];
-              setActivityLogs(parsed.filter((item) => item.household_id === activeHouseholdId));
+              resolvedActivityLogs = parsed.filter(
+                (item) => item.household_id === activeHouseholdId,
+              );
+              setActivityLogs(resolvedActivityLogs);
             }
           }
         } catch {
           // Ignore if household_activity_logs table not created yet
         }
 
-        // Merge any pending offline-queued entries into state & persist fresh offline snapshot
+        // Merge any pending offline-queued entries directly into local arrays before updating state & snapshot
         const queuedForHouse = loadOfflineQueue().filter((q) => q.householdId === activeHouseholdId);
         setPendingSyncCount(loadOfflineQueue().length);
         const activeProf =
-          (profileRes.data as Profile | null) ?? profileMap.get(userId) ?? null;
+          (profileRes.data as Profile | null) ?? profileMap.get(userId) ?? fallbackProfile;
 
-        let mergedTx: Transaction[] = [];
-        setTransactions((prev) => {
-          const existingIds = new Set(prev.map((t) => t.id));
-          const pendingTx: Transaction[] = queuedForHouse
-            .filter((q): q is Extract<OfflineQueueItem, { kind: "add_transaction" }> => q.kind === "add_transaction")
-            .filter((q) => !existingIds.has(q.id))
-            .map((q) => ({
-              id: q.id,
-              household_id: activeHouseholdId,
-              recorded_by: userId,
-              paid_by: q.payload.paid_by,
-              type: q.payload.type,
-              amount: q.payload.amount,
-              category: q.payload.category,
-              description: q.payload.description,
-              transaction_date: q.payload.transaction_date,
-              created_at: q.createdAt,
-              updated_at: null,
-              recorder: activeProf ?? undefined,
-              payer: profileMap.get(q.payload.paid_by) ?? activeProf ?? undefined,
-            }));
-          mergedTx = [...pendingTx, ...prev].sort(
-            (a, b) =>
-              b.transaction_date.localeCompare(a.transaction_date) ||
-              b.created_at.localeCompare(a.created_at),
-          );
-          return mergedTx;
-        });
+        const existingTxIds = new Set(normalizedTx.map((t) => t.id));
+        const pendingTx: Transaction[] = queuedForHouse
+          .filter(
+            (q): q is Extract<OfflineQueueItem, { kind: "add_transaction" }> =>
+              q.kind === "add_transaction",
+          )
+          .filter((q) => !existingTxIds.has(q.id))
+          .map((q) => ({
+            id: q.id,
+            household_id: activeHouseholdId,
+            recorded_by: userId,
+            paid_by: q.payload.paid_by,
+            type: q.payload.type,
+            amount: q.payload.amount,
+            category: q.payload.category,
+            description: q.payload.description,
+            transaction_date: q.payload.transaction_date,
+            created_at: q.createdAt,
+            updated_at: null,
+            recorder: activeProf ?? undefined,
+            payer: profileMap.get(q.payload.paid_by) ?? activeProf ?? undefined,
+          }));
+        const mergedTx = [...pendingTx, ...normalizedTx].sort(
+          (a, b) =>
+            b.transaction_date.localeCompare(a.transaction_date) ||
+            b.created_at.localeCompare(a.created_at),
+        );
+        setTransactions(mergedTx);
 
-        let mergedNeeds: HouseholdNeed[] = [];
-        setNeeds((prev) => {
-          const existingIds = new Set(prev.map((n) => n.id));
-          const pendingNeeds: HouseholdNeed[] = queuedForHouse
-            .filter((q): q is Extract<OfflineQueueItem, { kind: "add_need" }> => q.kind === "add_need")
-            .filter((q) => !existingIds.has(q.id))
-            .map((q) => ({
-              id: q.id,
-              household_id: activeHouseholdId,
-              added_by: userId,
-              title: q.payload.title,
-              quantity: q.payload.quantity,
-              estimated_amount: q.payload.estimatedAmount,
-              actual_amount: null,
-              paid_mode: "all",
-              paid_by: null,
-              settled_by: [],
-              pool_amount_used: 0,
-              category: q.payload.category,
-              is_bought: false,
-              bought_at: null,
-              created_at: q.createdAt,
-              adder: activeProf ?? undefined,
-            }));
-          mergedNeeds = [...pendingNeeds, ...prev];
-          return mergedNeeds;
-        });
+        const existingNeedIds = new Set(normalizedNeeds.map((n) => n.id));
+        const pendingNeeds: HouseholdNeed[] = queuedForHouse
+          .filter(
+            (q): q is Extract<OfflineQueueItem, { kind: "add_need" }> => q.kind === "add_need",
+          )
+          .filter((q) => !existingNeedIds.has(q.id))
+          .map((q) => ({
+            id: q.id,
+            household_id: activeHouseholdId,
+            added_by: userId,
+            title: q.payload.title,
+            quantity: q.payload.quantity,
+            estimated_amount: q.payload.estimatedAmount,
+            actual_amount: null,
+            paid_mode: "all",
+            paid_by: null,
+            settled_by: [],
+            pool_amount_used: 0,
+            category: q.payload.category,
+            is_bought: false,
+            bought_at: null,
+            created_at: q.createdAt,
+            adder: activeProf ?? undefined,
+          }));
+        const mergedNeeds = [...pendingNeeds, ...normalizedNeeds];
+        setNeeds(mergedNeeds);
 
         saveHouseholdSnapshot(userId, {
           profile: activeProf,
-          household: {
-            ...h,
-            currency: "TZS",
-            weekly_budget_target: Number(h.weekly_budget_target),
-            member_weekly_share: Number(h.member_weekly_share),
-            overspend_plan: resolvedOverspendPlan,
-            surplus_plan: resolvedSurplusPlan,
-            weekly_boosts: resolvedWeeklyBoosts,
-          },
-          members: Array.from(profileMap.values()).map((p) => {
-            const rawMember = (membersRes.data ?? []).find(
-              (r: Record<string, unknown>) => String(r.user_id) === p.id,
-            ) as Record<string, unknown> | undefined;
-            return {
-              household_id: activeHouseholdId,
-              user_id: p.id,
-              role: rawMember?.role === "admin" ? "admin" : "member",
-              joined_at: String(rawMember?.joined_at ?? ""),
-              profile: p,
-            };
-          }),
+          household: resolvedHousehold,
+          members: normalizedMembers,
           transactions: mergedTx,
           needs: mergedNeeds,
-          bills: (billsRes.data ?? []).map((row: Record<string, unknown>) => ({
-            id: String(row.id),
-            household_id: String(row.household_id),
-            created_by: row.created_by ? String(row.created_by) : null,
-            title: String(row.title),
-            amount: Number(row.amount),
-            category: row.category as ExpenseCategoryId,
-            due_day: Number(row.due_day),
-            interval_months: Number(row.interval_months) || 1,
-            last_paid_month: row.last_paid_month ? String(row.last_paid_month) : null,
-            paid_mode: row.paid_mode === "single" ? "single" : "all",
-            paid_by: typeof row.paid_by === "string" ? row.paid_by : null,
-            settled_by: Array.isArray(row.settled_by) ? row.settled_by.map(String) : [],
-            pool_amount_used: Number(row.pool_amount_used ?? 0),
-            created_at: String(row.created_at),
-          })),
+          bills: normalizedBills,
           billPayments: resolvedBillPayments,
+          activityLogs: resolvedActivityLogs,
         });
         } catch (err) {
           if (isLikelyNetworkError(err) && hydrateFromCache()) {
@@ -970,9 +965,14 @@ export function useKeeperStore(): KeeperStore {
           window.clearTimeout(deferredFetchTimer);
           deferredFetchTimer = null;
         }
-        // When offline, keep the cached snapshot hydrated unless the user explicitly signed out
+        // Keep the cached snapshot hydrated on offline or transient network hiccups unless signed out or no auth session exists
         const isOffline = typeof navigator !== "undefined" && navigator.onLine === false;
-        if (event === "SIGNED_OUT" || !isOffline || !loadLastHouseholdSnapshot()) {
+        const keepCachedSnapshot =
+          event !== "SIGNED_OUT" &&
+          Boolean(loadLastHouseholdSnapshot()) &&
+          (isOffline || hasStoredSupabaseSession());
+        if (!keepCachedSnapshot) {
+          if (event === "SIGNED_OUT") clearLastUserId();
           setProfile(null);
           setHousehold(null);
           setMembers([]);
@@ -980,6 +980,7 @@ export function useKeeperStore(): KeeperStore {
           setNeeds([]);
           setBills([]);
           setBillPayments([]);
+          setActivityLogs([]);
         }
         if (mounted) setLoading(false);
       }
@@ -1103,6 +1104,25 @@ export function useKeeperStore(): KeeperStore {
       setRealtimeConnected(false);
     };
   }, [fetchHouseholdBundle, household?.id, isDemoMode, isRecentLocalWrite, profile?.id]);
+
+  // Keep local snapshot in sync immediately after local mutations so cold opens always show latest data
+  useEffect(() => {
+    if (!snapshotSyncReadyRef.current) {
+      snapshotSyncReadyRef.current = true;
+      return;
+    }
+    if (isDemoMode || loading || !profile || !household) return;
+    saveHouseholdSnapshot(profile.id, {
+      profile,
+      household,
+      members,
+      transactions,
+      needs,
+      bills,
+      billPayments,
+      activityLogs,
+    });
+  }, [activityLogs, billPayments, bills, household, isDemoMode, loading, members, needs, profile, transactions]);
 
   // Persist demo state to localStorage when in demo mode
   useEffect(() => {
