@@ -4,6 +4,7 @@ import {
   dismissUpdateVersion,
   formatBytesMB,
   getLastWelcomedVersion,
+  isMajorOrMinorUpgrade,
   isUpdateDismissed,
   markVersionWelcomed,
   parseReleaseChangelog,
@@ -65,9 +66,28 @@ describe("appUpdater", () => {
     expect(formatBytesMB(6_500_000)).toBe("6.2 MB");
   });
 
-  it("tracks last welcomed app version cleanly", () => {
+  it("tracks last welcomed app version cleanly and distinguishes patch vs minor/major upgrades", () => {
     expect(getLastWelcomedVersion()).toBeNull();
     markVersionWelcomed("1.1.7");
     expect(getLastWelcomedVersion()).toBe("1.1.7");
+
+    expect(isMajorOrMinorUpgrade(null, "1.4.5")).toBe(true);
+    expect(isMajorOrMinorUpgrade("1.4.4", "1.4.5")).toBe(false);
+    expect(isMajorOrMinorUpgrade("1.4.5", "1.5.0")).toBe(true);
+    expect(isMajorOrMinorUpgrade("1.4.5", "2.0.0")).toBe(true);
+  });
+
+  it("caps changelog items to 3 short bullets for readability", () => {
+    const notes = [
+      "- First improvement",
+      "- Second improvement",
+      "- Third improvement",
+      "- Fourth extra line",
+    ].join("\n");
+    expect(parseReleaseChangelog(notes)).toEqual([
+      "First improvement",
+      "Second improvement",
+      "Third improvement",
+    ]);
   });
 });

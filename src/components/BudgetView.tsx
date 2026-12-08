@@ -685,6 +685,11 @@ export function BudgetView({
                   </span>
                   <span className="font-semibold text-[#1C1C1E] tabular-nums">
                     {formatTZS(effectivePoolContributed)} ({poolPct}%)
+                    {summary.reservedForFutureWeeks > 0 && (
+                      <span className="ml-1 font-normal text-[#8F703F]">
+                        · +{formatTZS(summary.reservedForFutureWeeks)} next weeks
+                      </span>
+                    )}
                     {summary.appliedAdvanceCredit > 0 && (
                       <span className="ml-1 font-normal text-[#8F703F]">
                         · incl. {formatTZS(summary.appliedAdvanceCredit)} early

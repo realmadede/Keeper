@@ -1,7 +1,7 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 
 export const APP_VERSION =
-  (import.meta.env.VITE_APP_VERSION as string | undefined) || "1.4.4";
+  (import.meta.env.VITE_APP_VERSION as string | undefined) || "1.4.5";
 export const RELEASES_API_URL =
   "https://api.github.com/repos/realmadede/Keeper/releases/latest";
 export const ANDROID_APK_URL =
@@ -49,9 +49,19 @@ export function compareSemver(a: string, b: string): number {
   return 0;
 }
 
+export function isMajorOrMinorUpgrade(
+  previousVersion: string | null,
+  currentVersion: string,
+): boolean {
+  if (!previousVersion) return true;
+  const prev = previousVersion.replace(/^v/i, "").split(".").map((n) => Number(n) || 0);
+  const curr = currentVersion.replace(/^v/i, "").split(".").map((n) => Number(n) || 0);
+  return (curr[0] ?? 0) !== (prev[0] ?? 0) || (curr[1] ?? 0) !== (prev[1] ?? 0);
+}
+
 export function parseReleaseChangelog(body: string | null | undefined): string[] {
   if (!body || !body.trim()) {
-    return ["Performance improvements, bug fixes, and the latest Keeper features."];
+    return ["Keeper is faster and more reliable."];
   }
   const lines = body
     .split(/\r?\n/)
@@ -68,9 +78,9 @@ export function parseReleaseChangelog(body: string | null | undefined): string[]
     .filter((line) => line.length >= 4);
 
   if (lines.length === 0) {
-    return ["Performance improvements, bug fixes, and the latest Keeper features."];
+    return ["Keeper is faster and more reliable."];
   }
-  return lines.slice(0, 6);
+  return lines.slice(0, 3);
 }
 
 export function isUpdateDismissed(version: string, nowMs = Date.now()): boolean {

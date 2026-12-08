@@ -8,6 +8,7 @@ interface WeeklyBarChartProps {
   comparisonLabel: string;
   spentDeltaPct: number | null;
   appliedAdvanceCredit?: number;
+  reservedForFutureWeeks?: number;
 }
 
 function computeNiceAxisMax(maxVal: number): number {
@@ -25,6 +26,7 @@ export function WeeklyBarChart({
   comparisonLabel,
   spentDeltaPct,
   appliedAdvanceCredit = 0,
+  reservedForFutureWeeks = 0,
 }: WeeklyBarChartProps) {
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const seriesKey = dailySeries.map((d) => d.iso).join(",");
@@ -38,7 +40,7 @@ export function WeeklyBarChart({
   const periodSpent = dailySeries.reduce((sum, d) => sum + d.spent, 0);
   const displayContributed = activeDay
     ? activeDay.contributed
-    : periodContributed + appliedAdvanceCredit;
+    : Math.max(0, periodContributed - reservedForFutureWeeks + appliedAdvanceCredit);
   const displaySpent = activeDay ? activeDay.spent : periodSpent;
   const hasActivity = periodContributed > 0 || appliedAdvanceCredit > 0 || periodSpent > 0;
   const activeSubtitle = activeDay

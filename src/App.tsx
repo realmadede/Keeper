@@ -78,6 +78,7 @@ import {
   compareSemver,
   dismissUpdateVersion,
   getLastWelcomedVersion,
+  isMajorOrMinorUpgrade,
   isUpdateDismissed,
   markVersionWelcomed,
   type UpdateReleaseInfo,
@@ -242,9 +243,18 @@ export function App() {
   const [welcomeVersion, setWelcomeVersion] = useState<{ previousVersion: string | null } | null>(
     () => {
       const last = getLastWelcomedVersion();
-      return last !== APP_VERSION ? { previousVersion: last } : null;
+      if (last === APP_VERSION) return null;
+      return isMajorOrMinorUpgrade(last, APP_VERSION) ? { previousVersion: last } : null;
     },
   );
+  const [quietUpdatedToast, setQuietUpdatedToast] = useState<string | null>(() => {
+    const last = getLastWelcomedVersion();
+    if (last && last !== APP_VERSION && !isMajorOrMinorUpgrade(last, APP_VERSION)) {
+      markVersionWelcomed(APP_VERSION);
+      return `Updated to v${APP_VERSION}`;
+    }
+    return null;
+  });
   const lastUpdateCheckRef = useRef<number>(0);
   const backgroundedAtRef = useRef<number | null>(null);
   const [pinHash, setPinHash] = useState<string | null>(() => getStoredPinHash());
@@ -372,6 +382,12 @@ export function App() {
       setToastMessage(null);
     }, 2600);
   }, []);
+
+  useEffect(() => {
+    if (!quietUpdatedToast) return;
+    showToast(quietUpdatedToast);
+    setQuietUpdatedToast(null);
+  }, [quietUpdatedToast, showToast]);
 
   useEffect(() => {
     return () => {
@@ -1062,7 +1078,6 @@ export function App() {
         changelog={[forceUpdate.message]}
         downloadUrl={forceUpdate.downloadUrl}
         isForced
-        forcedMessage={`Installed v${APP_VERSION} · Required v${forceUpdate.minVersion}+`}
       />
     );
   }
@@ -1468,6 +1483,7 @@ export function App() {
                 totalSpent={summary.totalSpent}
                 totalContributed={summary.effectiveTotalContributed}
                 appliedAdvanceCredit={summary.appliedAdvanceCredit}
+                reservedForFutureWeeks={summary.reservedForFutureWeeks}
                 remainingBalance={summary.remainingBalance}
                 allTimeBalance={summary.allTimeBalance}
                 periodLabel={periodWindow.label}
@@ -1482,6 +1498,7 @@ export function App() {
                 comparisonLabel={periodWindow.comparisonLabel}
                 spentDeltaPct={summary.spentDeltaPct}
                 appliedAdvanceCredit={summary.appliedAdvanceCredit}
+                reservedForFutureWeeks={summary.reservedForFutureWeeks}
               />
 
               <CategoryBreakdown

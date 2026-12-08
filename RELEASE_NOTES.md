@@ -1,4 +1,3 @@
-- Instant app startup with real cached transactions, needs, bills, and activity logs right on open (fixed bug where cached entries saved empty).
-- Removed Home screen chart skeleton flashes by replacing the heavy 400 kB chart library with an instant lightweight chart.
-- Cut cold-start server loading in half (2 parallel roundtrips instead of 4) and kept cache updated immediately after local edits.
-- Clean, fast v1.4.1 look across Oppo, Redmi, and Samsung phones.
+- When someone pays for 2 or more weeks at once, extra money is saved for the upcoming weeks instead of mixing into this week.
+- Faster app opening with your house records ready right away.
+- Cleaner, simpler update messages.
