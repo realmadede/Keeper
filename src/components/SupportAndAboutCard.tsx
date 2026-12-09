@@ -14,7 +14,7 @@ import {
 import { SoftButton, SoftInput, SoftSegmented } from "./LightControls";
 
 const DEVELOPER_EMAIL = "bagomwaraphael@gmail.com";
-const APP_VERSION = (import.meta.env.VITE_APP_VERSION as string | undefined) || "1.4.5";
+const APP_VERSION = (import.meta.env.VITE_APP_VERSION as string | undefined) || "1.5.0";
 const RELEASES_API_URL = "https://api.github.com/repos/realmadede/Keeper/releases/latest";
 const ANDROID_APK_URL =
   "https://github.com/realmadede/Keeper/releases/latest/download/Keeper.apk";
@@ -55,7 +55,7 @@ const FAQ_ITEMS = [
   },
   {
     q: "What should I do if my phone is lost or stolen?",
-    a: "Sign in on a new phone or the Keeper web app, open Account -> Backup & lost phone, and tap 'Log out others'. A house admin can also remove your account from the House tab immediately until you are back.",
+    a: "Sign in on Keeper Web or another device, open Account -> Security & data (or Backup & lost phone in the Android app), and tap 'Log out others'. A house admin can also remove your account from the House tab immediately until you are back.",
   },
   {
     q: "How do I make the text bigger or smaller?",
@@ -63,7 +63,7 @@ const FAQ_ITEMS = [
   },
   {
     q: "How does offline mode work?",
-    a: "Keeper keeps a copy of your latest house records on your phone so it opens even without internet. Any new entries or needs you add offline are marked 'Pending sync' and save online automatically once internet returns.",
+    a: "Offline access, PIN lock, and push reminders are built into the Keeper Android app. On Android, Keeper keeps a copy of your latest house records on your phone and syncs new entries automatically once internet returns.",
   },
   {
     q: "What happens if we overspend our weekly budget?",

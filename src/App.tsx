@@ -25,12 +25,6 @@ import { KpiCards } from "./components/KpiCards";
 import { SoftButton } from "./components/LightControls";
 import { LoadingSkeleton } from "./components/LoadingSkeleton";
 import { MonthlyRecapCard } from "./components/MonthlyRecapCard";
-import {
-  getPinLockDelaySeconds,
-  getStoredPinHash,
-  PinLockScreen,
-  shouldLockAfterBackground,
-} from "./components/PinLockScreen";
 import { TransactionList } from "./components/TransactionList";
 import { WeeklyBarChart } from "./components/WeeklyBarChart";
 import { WelcomeScreen } from "./components/WelcomeScreen";
@@ -91,10 +85,6 @@ import {
   shouldNotifyBillDue,
   subscribeToAlertPopups,
 } from "./lib/notifications";
-import {
-  attachRemotePushListeners,
-  registerRemotePushForUser,
-} from "./lib/pushNotifications";
 import {
   dismissWeeklyCongrats,
   evaluateOverspendPlan,
@@ -193,27 +183,6 @@ export function App() {
   const [isOffline, setIsOffline] = useState(() =>
     typeof navigator !== "undefined" ? !navigator.onLine : false,
   );
-  const [pinHash, setPinHash] = useState<string | null>(() => getStoredPinHash());
-  const [isLocked, setIsLocked] = useState<boolean>(() => Boolean(getStoredPinHash()));
-  const backgroundedAtRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    const onVisibilityChange = () => {
-      if (!getStoredPinHash()) return;
-      if (document.visibilityState === "hidden") {
-        backgroundedAtRef.current = Date.now();
-        if (getPinLockDelaySeconds() === 0) setIsLocked(true);
-      } else if (document.visibilityState === "visible") {
-        const delay = getPinLockDelaySeconds();
-        if (shouldLockAfterBackground(backgroundedAtRef.current, Date.now(), delay)) {
-          setIsLocked(true);
-        }
-        backgroundedAtRef.current = null;
-      }
-    };
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
-  }, []);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const touchStart = useRef<{ x: number; y: number; blocked: boolean } | null>(null);
@@ -644,25 +613,6 @@ export function App() {
     [store.transactions],
   );
 
-  // Register Android FCM token (when alerts are enabled or permission already granted) & handle push taps
-  useEffect(() => {
-    if (!store.profile?.id || store.isDemoMode) return;
-    const userId = store.profile.id;
-    const detach = attachRemotePushListeners({
-      userId,
-      onForegroundPush: (title, body) => {
-        showToast(`${title} · ${body}`);
-      },
-      onTapTab: (tab) => {
-        if (tab === "ledger" || tab === "budget" || tab === "overview" || tab === "household" || tab === "account") {
-          handleSelectTab(tab);
-        }
-      },
-    });
-    void registerRemotePushForUser(userId, { requestPermission: false });
-    return detach;
-  }, [showToast, store.isDemoMode, store.profile?.id]);
-
   useEffect(() => {
     if (!store.household?.id) return;
     setInboxLastReadAt(getInboxLastReadAt(store.household.id));
@@ -806,10 +756,6 @@ export function App() {
       handleSelectTab(TAB_ORDER[activeIndex - 1]);
     }
   };
-
-  if (pinHash && isLocked) {
-    return <PinLockScreen expectedHash={pinHash} onUnlock={() => setIsLocked(false)} />;
-  }
 
   if (store.loading) {
     return <LoadingSkeleton onRetry={() => void store.refresh()} />;
@@ -1372,12 +1318,7 @@ export function App() {
                   memberRole={
                     store.members.find((m) => m.user_id === store.profile?.id)?.role ?? "member"
                   }
-                  bills={store.bills}
                   isDemoMode={store.isDemoMode}
-                  pendingSyncCount={store.pendingSyncCount}
-                  onSyncNow={async () => {
-                    await store.syncOfflineQueue();
-                  }}
                   onUpdateProfile={store.updateProfile}
                   onUpdatePassword={store.updatePassword}
                   onLeaveHousehold={store.leaveHousehold}
@@ -1416,7 +1357,6 @@ export function App() {
                     return res;
                   }}
                   onSubmitFeedback={store.submitAppFeedback}
-                  onPinHashChange={setPinHash}
                 />
               </div>
             )}

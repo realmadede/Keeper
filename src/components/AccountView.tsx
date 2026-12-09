@@ -2,21 +2,17 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "r
 import {
   AlertCircle,
   AlertTriangle,
-  Bell,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Database,
   DoorOpen,
   Download,
   FileCheck2,
-  Fingerprint,
   KeyRound,
   Lock,
   LogOut,
   Pencil,
-  RefreshCw,
   Shield,
   ShieldAlert,
   Smartphone,
@@ -32,38 +28,15 @@ import {
   setFontScalePreset,
   type FontScalePreset,
 } from "../lib/fontScale";
-import {
-  checkBiometricAvailable,
-  isBiometricsEnabled,
-  setBiometricsEnabled,
-  verifyBiometricIdentity,
-} from "../lib/biometrics";
 import { getInitials } from "../lib/format";
-import {
-  isNotificationsEnabled,
-  isNotificationSupported,
-  requestNotificationPermission,
-  scheduleBillReminders,
-  setNotificationsEnabled,
-} from "../lib/notifications";
-import {
-  registerRemotePushForUser,
-  unregisterCurrentPushDevice,
-} from "../lib/pushNotifications";
-import { clearHouseholdSnapshot } from "../lib/offlineQueue";
-import type { Profile, RecurringBill } from "../types";
+import type { Profile } from "../types";
 import { LegalModal, type LegalDocType } from "./LegalModal";
 import { SoftButton, SoftInput } from "./LightControls";
 import { MaskedSecretInput } from "./MaskedSecretInput";
-import {
-  getPinLockDelaySeconds,
-  getStoredPinHash,
-  hashPin,
-  setPinLockDelaySeconds,
-  setStoredPinHash,
-  type PinLockDelaySeconds,
-} from "./PinLockScreen";
 import { SupportAndAboutCard, type AppFeedbackInput } from "./SupportAndAboutCard";
+
+const ANDROID_APK_URL =
+  "https://github.com/realmadede/Keeper/releases/latest/download/Keeper.apk";
 
 const AVATAR_SWATCHES = [
   "#BFA377",
@@ -80,10 +53,7 @@ interface AccountViewProps {
   profile: Profile;
   householdName?: string;
   memberRole?: "admin" | "member";
-  bills: RecurringBill[];
   isDemoMode: boolean;
-  pendingSyncCount?: number;
-  onSyncNow?: () => Promise<void>;
   onUpdateProfile: (fullName: string, avatarColor: string) => Promise<void>;
   onUpdatePassword: (newPassword: string) => Promise<void>;
   onLeaveHousehold: () => Promise<void>;
@@ -99,17 +69,13 @@ interface AccountViewProps {
     restoredBills: number;
   }>;
   onSubmitFeedback: (input: AppFeedbackInput) => Promise<void>;
-  onPinHashChange: (hash: string | null) => void;
 }
 
 export function AccountView({
   profile,
   householdName,
   memberRole = "member",
-  bills,
   isDemoMode,
-  pendingSyncCount = 0,
-  onSyncNow,
   onUpdateProfile,
   onUpdatePassword,
   onLeaveHousehold,
@@ -119,7 +85,6 @@ export function AccountView({
   onExportEncryptedBackup,
   onRestoreBackup,
   onSubmitFeedback,
-  onPinHashChange,
 }: AccountViewProps) {
   const [editingProfile, setEditingProfile] = useState(false);
   const [displayName, setDisplayName] = useState(profile.full_name);
@@ -137,11 +102,7 @@ export function AccountView({
   const [savingPw, setSavingPw] = useState(false);
   const [pwSaved, setPwSaved] = useState(false);
 
-  const [signOutWarning, setSignOutWarning] = useState(false);
-  const [syncingBeforeSignOut, setSyncingBeforeSignOut] = useState(false);
-
   const [dangerZoneOpen, setDangerZoneOpen] = useState(false);
-  const [cacheClearedMsg, setCacheClearedMsg] = useState<string | null>(null);
   const [confirmLeaveHouse, setConfirmLeaveHouse] = useState(false);
   const [leavingHouse, setLeavingHouse] = useState(false);
   const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
@@ -149,36 +110,13 @@ export function AccountView({
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [legalDoc, setLegalDoc] = useState<LegalDocType | null>(null);
 
-  // Optional App PIN Lock, Biometrics & Notifications state
-  const [hasPin, setHasPin] = useState(() => Boolean(getStoredPinHash()));
-  const [lockDelaySec, setLockDelaySec] = useState<PinLockDelaySeconds>(() =>
-    getPinLockDelaySeconds(),
-  );
-  const [showPinForm, setShowPinForm] = useState(false);
-  const [pinInput, setPinInput] = useState("");
-  const [pinConfirm, setPinConfirm] = useState("");
-  const [pinError, setPinError] = useState<string | null>(null);
-  const [pinInvalidField, setPinInvalidField] = useState<"pin" | "confirm" | null>(null);
-  const [pinShake, setPinShake] = useState(0);
-  const [pinConfirmShake, setPinConfirmShake] = useState(0);
-  const [pinSavedMsg, setPinSavedMsg] = useState<string | null>(null);
-
-  const [biometricAvailable, setBiometricAvailable] = useState(false);
-  const [biometricsOn, setBiometricsOn] = useState(() => isBiometricsEnabled());
-  const [bioMsg, setBioMsg] = useState<string | null>(null);
-
-  const [notifsOn, setNotifsOn] = useState(() => isNotificationsEnabled());
-  const [notifStatus, setNotifStatus] = useState<string | null>(null);
-  const canUseNotifications = isNotificationSupported();
-
-  // Phone transfer & stolen-phone safety state
+  // Active sessions & encrypted household backup state
   const [confirmSignOutOthers, setConfirmSignOutOthers] = useState(false);
   const [signingOutOthers, setSigningOutOthers] = useState(false);
   const [othersSignedOutMsg, setOthersSignedOutMsg] = useState<string | null>(null);
   const [othersError, setOthersError] = useState<string | null>(null);
 
-  const [transferOpen, setTransferOpen] = useState(false);
-  const [syncingTransfer, setSyncingTransfer] = useState(false);
+  const [backupPanelOpen, setBackupPanelOpen] = useState(false);
   const [backupPassphrase, setBackupPassphrase] = useState("");
   const [exportingBackup, setExportingBackup] = useState(false);
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
@@ -195,8 +133,6 @@ export function AccountView({
   const [verifyBackupShake, setVerifyBackupShake] = useState(0);
   const backupFileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [confirmWipeSignOut, setConfirmWipeSignOut] = useState(false);
-  const [wipingPhone, setWipingPhone] = useState(false);
   const [confirmRestoreBackup, setConfirmRestoreBackup] = useState(false);
   const [restoringBackup, setRestoringBackup] = useState(false);
   const [restoreMsg, setRestoreMsg] = useState<string | null>(null);
@@ -209,101 +145,6 @@ export function AccountView({
   );
   const [draftFontScale, setDraftFontScale] = useState<FontScalePreset>(() => getFontScalePreset());
   const [fontScaleSavedMsg, setFontScaleSavedMsg] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    void checkBiometricAvailable().then((avail) => {
-      if (active) setBiometricAvailable(avail);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const handleToggleBiometrics = async () => {
-    setBioMsg(null);
-    if (biometricsOn) {
-      setBiometricsEnabled(false);
-      setBiometricsOn(false);
-      setBioMsg("Fingerprint / face unlock turned off");
-      setTimeout(() => setBioMsg(null), 2200);
-      return;
-    }
-    const verified = await verifyBiometricIdentity();
-    if (!verified) {
-      setBioMsg("Fingerprint or face check cancelled");
-      return;
-    }
-    setBiometricsEnabled(true);
-    setBiometricsOn(true);
-    setBioMsg("Fingerprint or face unlock turned on");
-    setTimeout(() => setBioMsg(null), 2400);
-  };
-
-  const handleSavePin = async (e: FormEvent) => {
-    e.preventDefault();
-    setPinError(null);
-    setPinInvalidField(null);
-    if (!/^\d{4}$/.test(pinInput)) {
-      setPinError("Enter a 4-digit PIN.");
-      setPinInvalidField("pin");
-      setPinShake((c) => c + 1);
-      return;
-    }
-    if (pinInput !== pinConfirm) {
-      setPinError("PINs do not match.");
-      setPinInvalidField("confirm");
-      setPinConfirmShake((c) => c + 1);
-      return;
-    }
-    const hashed = await hashPin(pinInput);
-    setStoredPinHash(hashed);
-    onPinHashChange(hashed);
-    setHasPin(true);
-    setShowPinForm(false);
-    setPinInput("");
-    setPinConfirm("");
-    setPinSavedMsg("4-digit PIN enabled");
-    setTimeout(() => setPinSavedMsg(null), 2400);
-  };
-
-  const handleRemovePin = () => {
-    setStoredPinHash(null);
-    onPinHashChange(null);
-    setHasPin(false);
-    setBiometricsEnabled(false);
-    setBiometricsOn(false);
-    setShowPinForm(false);
-    setPinSavedMsg("PIN lock turned off");
-    setTimeout(() => setPinSavedMsg(null), 2400);
-  };
-
-  const handleToggleNotifications = async () => {
-    setNotifStatus(null);
-    if (notifsOn) {
-      setNotificationsEnabled(false);
-      setNotifsOn(false);
-      if (!isDemoMode) {
-        await unregisterCurrentPushDevice(profile.id);
-      }
-      setNotifStatus("Alerts turned off");
-      setTimeout(() => setNotifStatus(null), 2200);
-      return;
-    }
-    const granted = await requestNotificationPermission();
-    if (!granted) {
-      setNotifStatus("Permission denied in device settings");
-      return;
-    }
-    setNotificationsEnabled(true);
-    setNotifsOn(true);
-    await scheduleBillReminders(bills);
-    if (!isDemoMode) {
-      await registerRemotePushForUser(profile.id, { requestPermission: true });
-    }
-    setNotifStatus("Alerts enabled for entries, edits, bills & contribution reminders");
-    setTimeout(() => setNotifStatus(null), 2600);
-  };
 
   useEffect(() => {
     setDisplayName(profile.full_name);
@@ -375,30 +216,6 @@ export function AccountView({
     }
   };
 
-  const handleSignOutClick = () => {
-    if (!isDemoMode && pendingSyncCount > 0) {
-      setSignOutWarning(true);
-      return;
-    }
-    void onSignOut();
-  };
-
-  const handleSyncBeforeSignOut = async () => {
-    if (!onSyncNow) return;
-    setSyncingBeforeSignOut(true);
-    try {
-      await onSyncNow();
-    } finally {
-      setSyncingBeforeSignOut(false);
-    }
-  };
-
-  const handleClearLocalCache = () => {
-    clearHouseholdSnapshot(profile.id);
-    setCacheClearedMsg("Saved copy on this phone cleared");
-    setTimeout(() => setCacheClearedMsg(null), 2400);
-  };
-
   const handleSignOutOthers = async () => {
     setOthersError(null);
     setOthersSignedOutMsg(null);
@@ -406,22 +223,12 @@ export function AccountView({
     try {
       await onSignOutOtherDevices();
       setConfirmSignOutOthers(false);
-      setOthersSignedOutMsg("All other phones have been logged out");
+      setOthersSignedOutMsg("All other devices have been signed out");
       setTimeout(() => setOthersSignedOutMsg(null), 3500);
     } catch (err) {
-      setOthersError(err instanceof Error ? err.message : "Could not log out other phones.");
+      setOthersError(err instanceof Error ? err.message : "Could not sign out other devices.");
     } finally {
       setSigningOutOthers(false);
-    }
-  };
-
-  const handleSyncForTransfer = async () => {
-    if (!onSyncNow) return;
-    setSyncingTransfer(true);
-    try {
-      await onSyncNow();
-    } finally {
-      setSyncingTransfer(false);
     }
   };
 
@@ -489,19 +296,6 @@ export function AccountView({
       setVerifyBackupShake((c) => c + 1);
     } finally {
       setVerifyingBackup(false);
-    }
-  };
-
-  const handleWipeAndSignOut = async () => {
-    setWipingPhone(true);
-    try {
-      clearHouseholdSnapshot(profile.id);
-      setStoredPinHash(null);
-      onPinHashChange(null);
-      setBiometricsEnabled(false);
-      await onSignOut();
-    } finally {
-      setWipingPhone(false);
     }
   };
 
@@ -730,17 +524,17 @@ export function AccountView({
 
       </section>
 
-      {/* Grouped App Settings: Text Size, PIN Lock, Fingerprint/Face & Alerts */}
+      {/* Display Settings (Web-native: Text Size) */}
       <section className="rounded-2xl border border-stone-900/[0.08] bg-white overflow-hidden">
         <div className="px-4 pt-4 pb-2.5">
-          <h3 className="text-base font-semibold text-[#1C1C1E]">App settings</h3>
+          <h3 className="text-base font-semibold text-[#1C1C1E]">Display</h3>
           <p className="text-xs text-[#52525B] mt-0.5">
-            Display, lock screen, and alerts on this phone
+            Adjust text size in your browser
           </p>
         </div>
 
         <div className="divide-y divide-stone-900/[0.06] border-t border-stone-900/[0.06]">
-          {/* Row 1: Text Size (compact when closed, live preview when expanded) */}
+          {/* Text Size (compact when closed, live preview when expanded) */}
           {(() => {
             const appliedOpt = getFontScaleOption(appliedFontScale);
             const draftOpt = getFontScaleOption(draftFontScale);
@@ -924,256 +718,21 @@ export function AccountView({
               </div>
             );
           })()}
-
-          {/* Row 2: App PIN Lock + Clean Stacked Auto-Lock Timer */}
-          <div className="px-4 py-3.5 space-y-3">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#F6F5F2] text-[#52525B]">
-                  <Lock className="h-4 w-4" />
-                </span>
-                <div className="min-w-0">
-                  <div className="text-sm font-medium text-[#1C1C1E]">App PIN lock</div>
-                  <div className="text-xs text-[#52525B]">
-                    {hasPin ? "On · asks for 4-digit PIN" : "Off · protect Keeper with a PIN"}
-                  </div>
-                </div>
-              </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                {hasPin && (
-                  <button
-                    type="button"
-                    onClick={handleRemovePin}
-                    className="h-8 rounded-xl border border-stone-900/10 bg-white px-3 text-xs font-medium text-rose-700 hover:bg-rose-50 cursor-pointer"
-                  >
-                    Turn off
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowPinForm((v) => !v);
-                    setPinError(null);
-                    setPinInvalidField(null);
-                  }}
-                  className="h-8 rounded-xl bg-[#1C1C1E] px-3 text-xs font-medium text-white hover:bg-[#2C2C30] cursor-pointer"
-                >
-                  {showPinForm ? "Cancel" : hasPin ? "Change" : "Set PIN"}
-                </button>
-              </div>
-            </div>
-
-            {pinSavedMsg && (
-              <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-700">
-                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                <span>{pinSavedMsg}</span>
-              </div>
-            )}
-
-            {hasPin && !showPinForm && (
-              <div className="rounded-xl bg-[#F6F5F2] p-3 space-y-2">
-                <div className="text-xs font-medium text-[#52525B]">Lock automatically after leaving</div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(
-                    [
-                      { value: 0, label: "Immediately" },
-                      { value: 60, label: "1 min" },
-                      { value: 300, label: "5 min" },
-                    ] as const
-                  ).map((opt) => {
-                    const active = lockDelaySec === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => {
-                          setLockDelaySec(opt.value);
-                          setPinLockDelaySeconds(opt.value);
-                        }}
-                        className={`h-8 rounded-lg px-2 text-xs font-medium transition-colors cursor-pointer ${
-                          active
-                            ? "bg-[#1C1C1E] text-white"
-                            : "border border-stone-900/10 bg-white text-[#52525B] hover:text-[#1C1C1E]"
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {showPinForm && (() => {
-              const hasPinConfirm = pinConfirm.length > 0;
-              const pinsMatch = /^\d{4}$/.test(pinInput) && pinInput === pinConfirm;
-              return (
-                <form
-                  noValidate
-                  onSubmit={(e) => void handleSavePin(e)}
-                  className="rounded-xl bg-[#F6F5F2] p-3 space-y-2.5"
-                >
-                  <div className="grid grid-cols-2 gap-2">
-                    <MaskedSecretInput
-                      numericOnly
-                      maxLength={4}
-                      placeholder="4-digit PIN"
-                      value={pinInput}
-                      onValueChange={(v) => {
-                        setPinInput(v);
-                        if (pinError) setPinError(null);
-                        if (pinInvalidField) setPinInvalidField(null);
-                      }}
-                      allowToggleReveal={false}
-                      invalid={pinInvalidField === "pin"}
-                      shakeCount={pinShake}
-                      ariaLabel="4-digit PIN"
-                    />
-                    <MaskedSecretInput
-                      numericOnly
-                      maxLength={4}
-                      placeholder="Repeat PIN"
-                      value={pinConfirm}
-                      onValueChange={(v) => {
-                        setPinConfirm(v);
-                        if (v.length === 4 && /^\d{4}$/.test(pinInput) && v !== pinInput) {
-                          setPinError("PINs do not match.");
-                          setPinInvalidField("confirm");
-                          setPinConfirmShake((c) => c + 1);
-                        } else {
-                          if (pinError) setPinError(null);
-                          if (pinInvalidField) setPinInvalidField(null);
-                        }
-                      }}
-                      allowToggleReveal={false}
-                      invalid={pinInvalidField === "confirm"}
-                      shakeCount={pinConfirmShake}
-                      ariaLabel="Repeat 4-digit PIN"
-                    />
-                  </div>
-                  {hasPinConfirm && !pinError && (
-                    <div
-                      className={`flex items-center gap-1.5 text-xs font-medium ${
-                        pinsMatch ? "text-emerald-700" : "text-rose-700"
-                      }`}
-                    >
-                      {pinsMatch ? (
-                        <>
-                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                          <span>PINs match</span>
-                        </>
-                      ) : (
-                        <>
-                          <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                          <span>
-                            {pinInput.length < 4 ? "Enter 4 digits first" : "PINs do not match"}
-                          </span>
-                        </>
-                      )}
-                    </div>
-                  )}
-                  {pinError && (
-                    <div className="flex items-center gap-1.5 text-xs font-medium text-rose-700">
-                      <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                      <span>{pinError}</span>
-                    </div>
-                  )}
-                  <SoftButton
-                    type="submit"
-                    variant="filled"
-                    className="w-full !h-10 text-xs font-medium"
-                  >
-                    Save 4-digit PIN
-                  </SoftButton>
-                </form>
-              );
-            })()}
-          </div>
-
-          {/* Row 3: Fingerprint / Face Unlock */}
-          {hasPin && biometricAvailable && (
-            <div className="px-4 py-3.5 space-y-1.5">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#F6F5F2] text-[#8F703F]">
-                    <Fingerprint className="h-4 w-4" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-sm font-medium text-[#1C1C1E]">
-                      Fingerprint or face unlock
-                    </div>
-                    <div className="text-xs text-[#52525B]">
-                      {biometricsOn
-                        ? "On · use fingerprint or face (PIN as backup)"
-                        : "Off · unlock faster without typing your PIN"}
-                    </div>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void handleToggleBiometrics()}
-                  className={`h-8 min-w-[76px] shrink-0 rounded-xl px-3 text-xs font-medium transition-colors cursor-pointer ${
-                    biometricsOn
-                      ? "bg-[#1C1C1E] text-white"
-                      : "border border-stone-900/10 bg-[#F6F5F2] text-[#1C1C1E] hover:bg-stone-200/60"
-                  }`}
-                >
-                  {biometricsOn ? "On" : "Turn on"}
-                </button>
-              </div>
-              {bioMsg && <p className="pl-11 text-xs font-medium text-[#8F703F]">{bioMsg}</p>}
-            </div>
-          )}
-
-          {/* Row 4: Notifications */}
-          {canUseNotifications && (
-            <div className="px-4 py-3.5 space-y-1.5">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#F6F5F2] text-[#52525B]">
-                    <Bell className="h-4 w-4" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-sm font-medium text-[#1C1C1E]">Alerts &amp; reminders</div>
-                    <div className="text-xs text-[#52525B]">
-                      {notifsOn
-                        ? "On · alerts for roommate entries, needs & bills"
-                        : "Off · get alerts for bills and roommate updates"}
-                    </div>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void handleToggleNotifications()}
-                  className={`h-8 min-w-[76px] shrink-0 rounded-xl px-3 text-xs font-medium transition-colors cursor-pointer ${
-                    notifsOn
-                      ? "bg-[#1C1C1E] text-white"
-                      : "border border-stone-900/10 bg-[#F6F5F2] text-[#1C1C1E] hover:bg-stone-200/60"
-                  }`}
-                >
-                  {notifsOn ? "On" : "Turn on"}
-                </button>
-              </div>
-              {notifStatus && (
-                <p className="pl-11 text-xs font-medium text-[#8F703F]">{notifStatus}</p>
-              )}
-            </div>
-          )}
         </div>
       </section>
 
-      {/* Backup & Lost Phone */}
+      {/* Security & Data (Web-native: Active Sessions & Encrypted Backup) */}
       {!isDemoMode && (
         <section className="rounded-2xl border border-stone-900/[0.08] bg-white overflow-hidden">
           <div className="px-4 pt-4 pb-2.5">
-            <h3 className="text-base font-semibold text-[#1C1C1E]">Backup &amp; lost phone</h3>
+            <h3 className="text-base font-semibold text-[#1C1C1E]">Security &amp; data</h3>
             <p className="text-xs text-[#52525B] mt-0.5">
-              Protect your house if a phone is lost, stolen, or replaced
+              Manage signed-in sessions and encrypted house backups
             </p>
           </div>
 
           <div className="divide-y divide-stone-900/[0.06] border-t border-stone-900/[0.06]">
-            {/* Lost or stolen phone */}
+            {/* Active Sessions */}
             <div className="px-4 py-3.5 space-y-3">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
@@ -1181,9 +740,9 @@ export function AccountView({
                     <ShieldAlert className="h-4 w-4" />
                   </span>
                   <div className="min-w-0">
-                    <div className="text-sm font-medium text-[#1C1C1E]">Lost or stolen phone?</div>
+                    <div className="text-sm font-medium text-[#1C1C1E]">Active sessions</div>
                     <div className="text-xs text-[#52525B]">
-                      Log out all other phones while keeping this one signed in
+                      Sign out all other devices while keeping this browser signed in
                     </div>
                   </div>
                 </div>
@@ -1204,7 +763,8 @@ export function AccountView({
               {confirmSignOutOthers && (
                 <div className="rounded-xl border border-rose-700/20 bg-rose-50/70 p-3 space-y-2.5">
                   <p className="text-xs font-medium text-rose-900 leading-snug">
-                    Log out Keeper on every other phone right now? This phone stays signed in.
+                    Sign out Keeper on every other phone and browser right now? This browser stays
+                    signed in.
                   </p>
                   <div className="flex items-center justify-end gap-2">
                     <button
@@ -1220,7 +780,7 @@ export function AccountView({
                       onClick={() => void handleSignOutOthers()}
                       className="h-8 rounded-xl bg-rose-700 px-3 text-xs font-medium text-white hover:bg-rose-800 disabled:opacity-50 cursor-pointer"
                     >
-                      {signingOutOthers ? "Logging out..." : "Confirm log out"}
+                      {signingOutOthers ? "Signing out..." : "Confirm sign out"}
                     </button>
                   </div>
                 </div>
@@ -1235,305 +795,213 @@ export function AccountView({
               {othersError && <p className="text-xs font-medium text-rose-700">{othersError}</p>}
             </div>
 
-            {/* Moving to a new phone */}
+            {/* Encrypted Household Backup */}
             <div>
               <button
                 type="button"
-                onClick={() => setTransferOpen((prev) => !prev)}
-                aria-expanded={transferOpen}
+                onClick={() => setBackupPanelOpen((prev) => !prev)}
+                aria-expanded={backupPanelOpen}
                 className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-[#F6F5F2]/60 cursor-pointer"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#F6F5F2] text-[#8F703F]">
-                    <Smartphone className="h-4 w-4" />
+                    <Download className="h-4 w-4" />
                   </span>
                   <div className="min-w-0">
                     <div className="text-sm font-medium text-[#1C1C1E]">
-                      Moving to a new phone
+                      Household backup
                     </div>
                     <div className="text-xs text-[#52525B]">
-                      Check saved entries, save a backup, and clear this old phone
+                      Download or verify an encrypted .keeper copy of your house
                     </div>
                   </div>
                 </div>
-                {transferOpen ? (
+                {backupPanelOpen ? (
                   <ChevronUp className="h-4 w-4 shrink-0 text-[#8E8E93]" />
                 ) : (
                   <ChevronDown className="h-4 w-4 shrink-0 text-[#8E8E93]" />
                 )}
               </button>
 
-              {transferOpen && (
-                <div className="border-t border-stone-900/[0.06] bg-[#F6F5F2]/65 px-4 py-3.5 space-y-4">
-                  {/* Step 1 */}
-                  <div className="space-y-1.5">
-                    <div className="text-xs font-semibold text-[#1C1C1E]">
-                      1. Make sure all entries are saved online
-                    </div>
-                    {pendingSyncCount > 0 ? (
-                      <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-700/20 bg-amber-50/90 px-3 py-2.5">
-                        <span className="text-xs font-medium text-amber-900">
-                          {pendingSyncCount}{" "}
-                          {pendingSyncCount === 1 ? "offline entry needs" : "offline entries need"}{" "}
-                          to be saved online first.
-                        </span>
-                        {onSyncNow && (
-                          <button
-                            type="button"
-                            disabled={syncingTransfer}
-                            onClick={() => void handleSyncForTransfer()}
-                            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl bg-[#1C1C1E] px-3 text-xs font-medium text-white disabled:opacity-50 cursor-pointer"
-                          >
-                            <RefreshCw
-                              className={`h-3.5 w-3.5 ${syncingTransfer ? "animate-spin" : ""}`}
-                            />
-                            {syncingTransfer ? "Saving..." : "Save now"}
-                          </button>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="flex items-start gap-2 text-xs font-medium text-emerald-700">
-                        <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
-                        <span>
-                          All your records are safely backed up online. Sign in on your new phone
-                          and everything will appear automatically.
-                        </span>
+              {backupPanelOpen && (
+                <div className="border-t border-stone-900/[0.06] bg-[#F6F5F2]/65 px-4 py-3.5 space-y-3">
+                  <p className="text-xs text-[#52525B] leading-snug">
+                    Download a password-locked copy of your house records to your computer or cloud
+                    drive for extra safety.
+                  </p>
+                  <form noValidate onSubmit={(e) => void handleExportBackup(e)} className="space-y-2.5">
+                    <MaskedSecretInput
+                      placeholder="Backup password (min. 6 characters)"
+                      value={backupPassphrase}
+                      onValueChange={(v) => {
+                        setBackupPassphrase(v);
+                        if (backupError) setBackupError(null);
+                      }}
+                      icon={<Lock className="h-4 w-4" />}
+                      invalid={Boolean(backupError)}
+                      shakeCount={backupPwShake}
+                      ariaLabel="Backup password"
+                    />
+                    {backupError && (
+                      <div className="flex items-center gap-1.5 text-xs font-medium text-rose-700">
+                        <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                        <span>{backupError}</span>
                       </div>
                     )}
-                  </div>
-
-                  {/* Step 2 */}
-                  <div className="border-t border-stone-900/[0.06] pt-3.5 space-y-2.5">
-                    <div className="text-xs font-semibold text-[#1C1C1E]">
-                      2. Save a locked backup file (optional)
-                    </div>
-                    <p className="text-xs text-[#52525B] leading-snug">
-                      Save a password-locked copy of your house records to Downloads or Google Drive
-                      for extra safety.
-                    </p>
-                    <form noValidate onSubmit={(e) => void handleExportBackup(e)} className="space-y-2.5">
-                      <MaskedSecretInput
-                        placeholder="Backup password (min. 6 characters)"
-                        value={backupPassphrase}
-                        onValueChange={(v) => {
-                          setBackupPassphrase(v);
-                          if (backupError) setBackupError(null);
-                        }}
-                        icon={<Lock className="h-4 w-4" />}
-                        invalid={Boolean(backupError)}
-                        shakeCount={backupPwShake}
-                        ariaLabel="Backup password"
-                      />
-                      {backupError && (
-                        <div className="flex items-center gap-1.5 text-xs font-medium text-rose-700">
-                          <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                          <span>{backupError}</span>
-                        </div>
-                      )}
-                      {backupMsg && (
-                        <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-700">
-                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                          <span>{backupMsg}</span>
-                        </div>
-                      )}
-                      <SoftButton
-                        type="submit"
-                        variant="filled"
-                        disabled={exportingBackup}
-                        icon={<Download className="h-3.5 w-3.5" />}
-                        className="w-full !h-10 text-xs font-medium"
-                      >
-                        {exportingBackup ? "Locking backup..." : "Save locked backup"}
-                      </SoftButton>
-                    </form>
-
-                    {/* Check or Restore a saved backup file */}
-                    <div className="pt-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setVerifyBackupOpen((v) => !v);
-                          setVerifyBackupError(null);
-                          setVerifiedBackup(null);
-                        }}
-                        className="inline-flex items-center gap-1.5 text-xs font-medium text-[#52525B] hover:text-[#1C1C1E] cursor-pointer"
-                      >
-                        <FileCheck2 className="h-3.5 w-3.5" />
-                        <span>
-                          {verifyBackupOpen ? "Hide backup checker" : "Check a saved backup file"}
-                        </span>
-                      </button>
-
-                      {verifyBackupOpen && (
-                        <form
-                          noValidate
-                          onSubmit={(e) => void handleVerifyBackup(e)}
-                          className="mt-2.5 rounded-xl border border-stone-900/[0.08] bg-white p-3 space-y-2.5"
-                        >
-                          <input
-                            ref={backupFileInputRef}
-                            type="file"
-                            accept=".keeper,.json,application/json,application/octet-stream"
-                            onChange={(e) => void handleSelectBackupFile(e)}
-                            className="hidden"
-                          />
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="truncate text-xs text-[#52525B]">
-                              {verifyBackupFileName ?? "No backup file chosen"}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => backupFileInputRef.current?.click()}
-                              className="h-8 shrink-0 rounded-xl border border-stone-900/10 bg-[#F6F5F2] px-3 text-xs font-medium text-[#1C1C1E] cursor-pointer"
-                            >
-                              Choose file
-                            </button>
-                          </div>
-                          <MaskedSecretInput
-                            placeholder="Enter backup password"
-                            value={verifyBackupPass}
-                            onValueChange={(v) => {
-                              setVerifyBackupPass(v);
-                              if (verifyBackupError) setVerifyBackupError(null);
-                            }}
-                            icon={<Lock className="h-4 w-4" />}
-                            invalid={Boolean(verifyBackupError) && Boolean(verifyBackupFileText)}
-                            shakeCount={verifyBackupShake}
-                            ariaLabel="Backup password"
-                          />
-                          {verifyBackupError && (
-                            <div className="flex items-center gap-1.5 text-xs font-medium text-rose-700">
-                              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                              <span>{verifyBackupError}</span>
-                            </div>
-                          )}
-                          {verifiedBackup && (
-                            <div className="rounded-xl border border-emerald-700/20 bg-emerald-50/80 p-3 text-xs text-emerald-900 space-y-2.5">
-                              <div className="space-y-0.5">
-                                <div className="font-semibold">
-                                  Backup verified · {verifiedBackup.household.name}
-                                </div>
-                                <div>
-                                  {verifiedBackup.transactions.length} entries ·{" "}
-                                  {verifiedBackup.needs.length} needs ·{" "}
-                                  {verifiedBackup.bills.length} bills
-                                </div>
-                                <div className="text-[11px] text-emerald-800/80">
-                                  Saved {new Date(verifiedBackup.exportedAt).toLocaleString()}
-                                </div>
-                              </div>
-
-                              {memberRole === "admin" && onRestoreBackup && (
-                                <div className="border-t border-emerald-800/15 pt-2.5 space-y-2">
-                                  {confirmRestoreBackup ? (
-                                    <div className="space-y-2">
-                                      <p className="text-xs font-medium text-emerald-950 leading-snug">
-                                        Add back any missing entries, needs, or bills from this
-                                        backup? Existing records will not be duplicated.
-                                      </p>
-                                      <div className="flex items-center justify-end gap-2">
-                                        <button
-                                          type="button"
-                                          onClick={() => setConfirmRestoreBackup(false)}
-                                          className="h-8 rounded-xl border border-stone-900/10 bg-white px-3 text-xs font-medium text-[#52525B] cursor-pointer"
-                                        >
-                                          Cancel
-                                        </button>
-                                        <button
-                                          type="button"
-                                          disabled={restoringBackup}
-                                          onClick={() => void handleRestoreVerifiedBackup()}
-                                          className="h-8 rounded-xl bg-[#1C1C1E] px-3 text-xs font-medium text-white disabled:opacity-50 cursor-pointer"
-                                        >
-                                          {restoringBackup ? "Restoring..." : "Confirm restore"}
-                                        </button>
-                                      </div>
-                                    </div>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setConfirmRestoreBackup(true);
-                                        setRestoreError(null);
-                                        setRestoreMsg(null);
-                                      }}
-                                      className="h-9 w-full rounded-xl bg-[#1C1C1E] px-3 text-xs font-medium text-white hover:bg-[#2C2C30] cursor-pointer"
-                                    >
-                                      Restore missing records to house (Admin)
-                                    </button>
-                                  )}
-                                  {restoreMsg && (
-                                    <p className="text-xs font-medium text-emerald-800">
-                                      {restoreMsg}
-                                    </p>
-                                  )}
-                                  {restoreError && (
-                                    <p className="text-xs font-medium text-rose-700">
-                                      {restoreError}
-                                    </p>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          )}
-                          <SoftButton
-                            type="submit"
-                            disabled={verifyingBackup || !verifyBackupFileText}
-                            className="w-full !h-9 text-xs font-medium"
-                          >
-                            {verifyingBackup ? "Checking..." : "Check backup"}
-                          </SoftButton>
-                        </form>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Step 3 */}
-                  <div className="border-t border-stone-900/[0.06] pt-3.5 space-y-2.5">
-                    <div className="text-xs font-semibold text-[#1C1C1E]">
-                      3. Finish on this old phone
-                    </div>
-                    <p className="text-xs text-[#52525B] leading-snug">
-                      After you are signed in on your new phone, clear Keeper&apos;s saved copy and
-                      PIN from this phone and sign out.
-                    </p>
-                    {confirmWipeSignOut ? (
-                      <div className="rounded-xl border border-amber-700/20 bg-amber-50/80 p-3 space-y-2.5">
-                        <p className="text-xs font-medium text-amber-900">
-                          Clear this phone&apos;s saved copy and PIN, then sign out now?
-                        </p>
-                        <div className="flex items-center justify-end gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setConfirmWipeSignOut(false)}
-                            className="h-8 rounded-xl border border-stone-900/10 bg-white px-3 text-xs font-medium text-[#52525B] cursor-pointer"
-                          >
-                            Cancel
-                          </button>
-                          <button
-                            type="button"
-                            disabled={wipingPhone}
-                            onClick={() => void handleWipeAndSignOut()}
-                            className="h-8 rounded-xl bg-[#1C1C1E] px-3 text-xs font-medium text-white disabled:opacity-50 cursor-pointer"
-                          >
-                            {wipingPhone ? "Clearing..." : "Clear & sign out"}
-                          </button>
-                        </div>
+                    {backupMsg && (
+                      <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                        <span>{backupMsg}</span>
                       </div>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={pendingSyncCount > 0}
-                        onClick={() => setConfirmWipeSignOut(true)}
-                        className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-stone-900/10 bg-white px-3 text-xs font-medium text-[#1C1C1E] hover:bg-stone-100 disabled:opacity-45 cursor-pointer"
+                    )}
+                    <SoftButton
+                      type="submit"
+                      variant="filled"
+                      disabled={exportingBackup}
+                      icon={<Download className="h-3.5 w-3.5" />}
+                      className="w-full !h-10 text-xs font-medium"
+                    >
+                      {exportingBackup ? "Locking backup..." : "Download locked backup"}
+                    </SoftButton>
+                  </form>
+
+                  {/* Check or Restore a saved backup file */}
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVerifyBackupOpen((v) => !v);
+                        setVerifyBackupError(null);
+                        setVerifiedBackup(null);
+                      }}
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-[#52525B] hover:text-[#1C1C1E] cursor-pointer"
+                    >
+                      <FileCheck2 className="h-3.5 w-3.5" />
+                      <span>
+                        {verifyBackupOpen ? "Hide backup checker" : "Check a saved backup file"}
+                      </span>
+                    </button>
+
+                    {verifyBackupOpen && (
+                      <form
+                        noValidate
+                        onSubmit={(e) => void handleVerifyBackup(e)}
+                        className="mt-2.5 rounded-xl border border-stone-900/[0.08] bg-white p-3 space-y-2.5"
                       >
-                        <LogOut className="h-4 w-4" />
-                        <span>
-                          {pendingSyncCount > 0
-                            ? "Save offline entries first"
-                            : "Clear this phone & sign out"}
-                        </span>
-                      </button>
+                        <input
+                          ref={backupFileInputRef}
+                          type="file"
+                          accept=".keeper,.json,application/json,application/octet-stream"
+                          onChange={(e) => void handleSelectBackupFile(e)}
+                          className="hidden"
+                        />
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-xs text-[#52525B]">
+                            {verifyBackupFileName ?? "No backup file chosen"}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => backupFileInputRef.current?.click()}
+                            className="h-8 shrink-0 rounded-xl border border-stone-900/10 bg-[#F6F5F2] px-3 text-xs font-medium text-[#1C1C1E] cursor-pointer"
+                          >
+                            Choose file
+                          </button>
+                        </div>
+                        <MaskedSecretInput
+                          placeholder="Enter backup password"
+                          value={verifyBackupPass}
+                          onValueChange={(v) => {
+                            setVerifyBackupPass(v);
+                            if (verifyBackupError) setVerifyBackupError(null);
+                          }}
+                          icon={<Lock className="h-4 w-4" />}
+                          invalid={Boolean(verifyBackupError) && Boolean(verifyBackupFileText)}
+                          shakeCount={verifyBackupShake}
+                          ariaLabel="Backup password"
+                        />
+                        {verifyBackupError && (
+                          <div className="flex items-center gap-1.5 text-xs font-medium text-rose-700">
+                            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                            <span>{verifyBackupError}</span>
+                          </div>
+                        )}
+                        {verifiedBackup && (
+                          <div className="rounded-xl border border-emerald-700/20 bg-emerald-50/80 p-3 text-xs text-emerald-900 space-y-2.5">
+                            <div className="space-y-0.5">
+                              <div className="font-semibold">
+                                Backup verified · {verifiedBackup.household.name}
+                              </div>
+                              <div>
+                                {verifiedBackup.transactions.length} entries ·{" "}
+                                {verifiedBackup.needs.length} needs ·{" "}
+                                {verifiedBackup.bills.length} bills
+                              </div>
+                              <div className="text-[11px] text-emerald-800/80">
+                                Saved {new Date(verifiedBackup.exportedAt).toLocaleString()}
+                              </div>
+                            </div>
+
+                            {memberRole === "admin" && onRestoreBackup && (
+                              <div className="border-t border-emerald-800/15 pt-2.5 space-y-2">
+                                {confirmRestoreBackup ? (
+                                  <div className="space-y-2">
+                                    <p className="text-xs font-medium text-emerald-950 leading-snug">
+                                      Add back any missing entries, needs, or bills from this
+                                      backup? Existing records will not be duplicated.
+                                    </p>
+                                    <div className="flex items-center justify-end gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmRestoreBackup(false)}
+                                        className="h-8 rounded-xl border border-stone-900/10 bg-white px-3 text-xs font-medium text-[#52525B] cursor-pointer"
+                                      >
+                                        Cancel
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={restoringBackup}
+                                        onClick={() => void handleRestoreVerifiedBackup()}
+                                        className="h-8 rounded-xl bg-[#1C1C1E] px-3 text-xs font-medium text-white disabled:opacity-50 cursor-pointer"
+                                      >
+                                        {restoringBackup ? "Restoring..." : "Confirm restore"}
+                                      </button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setConfirmRestoreBackup(true);
+                                      setRestoreError(null);
+                                      setRestoreMsg(null);
+                                    }}
+                                    className="h-9 w-full rounded-xl bg-[#1C1C1E] px-3 text-xs font-medium text-white hover:bg-[#2C2C30] cursor-pointer"
+                                  >
+                                    Restore missing records to house (Admin)
+                                  </button>
+                                )}
+                                {restoreMsg && (
+                                  <p className="text-xs font-medium text-emerald-800">
+                                    {restoreMsg}
+                                  </p>
+                                )}
+                                {restoreError && (
+                                  <p className="text-xs font-medium text-rose-700">
+                                    {restoreError}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                        <SoftButton
+                          type="submit"
+                          disabled={verifyingBackup || !verifyBackupFileText}
+                          className="w-full !h-9 text-xs font-medium"
+                        >
+                          {verifyingBackup ? "Checking..." : "Check backup"}
+                        </SoftButton>
+                      </form>
                     )}
                   </div>
                 </div>
@@ -1543,62 +1011,43 @@ export function AccountView({
         </section>
       )}
 
+      {/* Keeper for Android (Web-only native companion card) */}
+      <section className="rounded-2xl border border-stone-900/[0.08] bg-white p-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F6F5F2] text-[#8F703F]">
+              <Smartphone className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-[#1C1C1E]">Keeper for Android</div>
+              <div className="text-xs text-[#52525B] leading-snug">
+                Get PIN lock, fingerprint unlock, offline access, and push reminders on your phone.
+              </div>
+            </div>
+          </div>
+          <a
+            href={ANDROID_APK_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl bg-[#1C1C1E] px-3 text-xs font-medium text-white hover:bg-[#2C2C30] transition-colors"
+          >
+            <Download className="h-3.5 w-3.5 text-[#E4CCA0]" />
+            <span>Get APK</span>
+          </a>
+        </div>
+      </section>
+
       <SupportAndAboutCard onSubmitFeedback={onSubmitFeedback} />
 
       {/* Sign Out Section */}
-      <section className="rounded-2xl border border-stone-900/[0.08] bg-white p-4 space-y-3">
-        {signOutWarning && pendingSyncCount > 0 ? (
-          <div className="rounded-xl border border-amber-700/20 bg-amber-50/80 p-3 space-y-2.5">
-            <div className="flex items-start gap-2 text-xs text-amber-900">
-              <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-700" />
-              <p className="leading-snug">
-                You have{" "}
-                <strong>
-                  {pendingSyncCount} offline{" "}
-                  {pendingSyncCount === 1 ? "entry" : "entries"} waiting to save
-                </strong>
-                . Save online before signing out so your house does not lose them.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setSignOutWarning(false)}
-                className="h-8 rounded-xl border border-stone-900/10 bg-white px-3 text-xs font-medium text-[#52525B] cursor-pointer"
-              >
-                Cancel
-              </button>
-              {onSyncNow && (
-                <button
-                  type="button"
-                  disabled={syncingBeforeSignOut}
-                  onClick={() => void handleSyncBeforeSignOut()}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-[#1C1C1E] px-3 text-xs font-medium text-white disabled:opacity-50 cursor-pointer"
-                >
-                  <RefreshCw
-                    className={`h-3.5 w-3.5 ${syncingBeforeSignOut ? "animate-spin" : ""}`}
-                  />
-                  {syncingBeforeSignOut ? "Saving..." : "Save now"}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => void onSignOut()}
-                className="h-8 rounded-xl bg-rose-700 px-3 text-xs font-medium text-white hover:bg-rose-800 cursor-pointer"
-              >
-                Sign out anyway
-              </button>
-            </div>
-          </div>
-        ) : (
-          <SoftButton
-            onClick={handleSignOutClick}
-            icon={<LogOut className="h-4 w-4" />}
-            className="w-full !h-10 text-xs font-medium"
-          >
-            {isDemoMode ? "Exit demo" : "Sign out"}
-          </SoftButton>
-        )}
+      <section className="rounded-2xl border border-stone-900/[0.08] bg-white p-4">
+        <SoftButton
+          onClick={() => void onSignOut()}
+          icon={<LogOut className="h-4 w-4" />}
+          className="w-full !h-10 text-xs font-medium"
+        >
+          {isDemoMode ? "Exit demo" : "Sign out"}
+        </SoftButton>
       </section>
 
       {/* Collapsed More Account Options */}
@@ -1622,34 +1071,6 @@ export function AccountView({
 
         {dangerZoneOpen && (
           <div className="divide-y divide-stone-900/[0.06] border-t border-stone-900/[0.06]">
-            {/* Clear Saved Phone Copy */}
-            {!isDemoMode && (
-              <div className="flex items-center justify-between gap-3 px-4 py-3.5">
-                <div className="min-w-0">
-                  <div className="text-sm font-medium text-[#1C1C1E]">
-                    Clear saved copy on this phone
-                  </div>
-                  <div className="text-xs text-[#52525B]">
-                    Removes the offline copy on this phone without deleting house records
-                  </div>
-                  {cacheClearedMsg && (
-                    <div className="mt-1 flex items-center gap-1 text-xs font-medium text-emerald-700">
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      <span>{cacheClearedMsg}</span>
-                    </div>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={handleClearLocalCache}
-                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-stone-900/10 bg-[#F6F5F2] px-3 text-xs font-medium text-[#1C1C1E] hover:bg-stone-200/60 cursor-pointer"
-                >
-                  <Database className="h-3.5 w-3.5" />
-                  Clear
-                </button>
-              </div>
-            )}
-
             {/* Leave House */}
             <div className="px-4 py-3.5">
               {confirmLeaveHouse ? (
