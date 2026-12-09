@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Lock, Pencil, Trash2 } from "lucide-react";
 import { formatShortDate, formatTZS, getInitials } from "../lib/format";
 import { canModifyTransaction } from "../lib/recordGuards";
-import { getCategoryMeta, type Transaction } from "../types";
+import { getCategoryMeta, isOwnPocketExpense, type Transaction } from "../types";
 import { ConfirmDeleteModal } from "./ConfirmDeleteModal";
 
 interface TransactionListProps {
@@ -73,13 +73,15 @@ export function TransactionList({
         <div className="divide-y divide-stone-900/[0.06]">
           {visible.map((tx) => {
             const isContribution = tx.type === "contribution";
+            const ownPocket = isOwnPocketExpense(tx);
             const cat = getCategoryMeta(tx.category);
             const recorderName = tx.recorder?.full_name ?? "Former member";
-            const creditedProfile = isContribution && tx.payer ? tx.payer : tx.recorder;
+            const creditedProfile =
+              (isContribution || ownPocket) && tx.payer ? tx.payer : tx.recorder;
             const displayName = creditedProfile?.full_name ?? recorderName;
             const avatarColor = creditedProfile?.avatar_color ?? "#BFA377";
             const recordedOnBehalf =
-              isContribution && tx.paid_by && tx.paid_by !== tx.recorded_by;
+              (isContribution || ownPocket) && tx.paid_by && tx.paid_by !== tx.recorded_by;
             const isPendingSync = tx.id.startsWith("offline-");
             const modifyPerm = isPendingSync
               ? { allowed: false as const, reason: undefined }
@@ -108,6 +110,11 @@ export function TransactionList({
                         <span className="truncate text-sm font-medium text-[#1C1C1E]">
                           {displayName}
                         </span>
+                        {ownPocket && (
+                          <span className="shrink-0 rounded-md border border-[#C6A87C]/35 bg-[#F6F5F2] px-1.5 py-0.5 text-[10px] font-medium text-[#8F703F]">
+                            Own pocket
+                          </span>
+                        )}
                         {isPendingSync && (
                           <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-stone-100 px-1.5 py-0.5 text-[11px] font-medium text-[#8F703F]">
                             <span className="h-1.5 w-1.5 rounded-full bg-[#C6A87C]" />
@@ -162,6 +169,7 @@ export function TransactionList({
                         </>
                       )}{" "}
                       on {tx.transaction_date}
+                      {ownPocket ? " · counted toward weekly share" : ""}
                     </span>
                     {modifyPerm.allowed ? (
                       <div className="flex items-center gap-1.5">

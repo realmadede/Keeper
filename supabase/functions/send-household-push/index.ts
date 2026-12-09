@@ -27,6 +27,7 @@ function buildMessage(
     const amount = Number(row.amount) || 0;
     const desc = String(row.description || "Household entry").trim();
     const txType = String(row.type || "expense");
+    const isOwnPocket = txType === "expense" && String(row.funding_source || "pool") === "own_pocket";
     if (event === "DELETE") {
       return {
         title: "Entry removed",
@@ -45,6 +46,13 @@ function buildMessage(
       return {
         title: "New contribution",
         body: `${actorFirstName} added ${formatTZS(amount)} · ${desc}`,
+        tab: "ledger",
+      };
+    }
+    if (isOwnPocket) {
+      return {
+        title: "New expense (own pocket)",
+        body: `${actorFirstName} recorded ${formatTZS(amount)} from own pocket · ${desc}`,
         tab: "ledger",
       };
     }

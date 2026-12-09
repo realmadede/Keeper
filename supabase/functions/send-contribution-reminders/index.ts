@@ -498,7 +498,7 @@ Deno.serve(async (req: Request) => {
 
     const { data: allTxRows } = await supabaseAdmin
       .from("transactions")
-      .select("type, paid_by, recorded_by, amount, transaction_date")
+      .select("type, funding_source, paid_by, recorded_by, amount, transaction_date")
       .eq("household_id", householdId)
       .lte("transaction_date", cycleEndOrToday(todayEAT))
       .order("transaction_date", { ascending: true });
@@ -537,9 +537,12 @@ Deno.serve(async (req: Request) => {
     for (const tx of allTxRows ?? []) {
       const txDate = String(tx.transaction_date || "");
       if (!txDate) continue;
+      const countsAsContribution =
+        tx.type === "contribution" ||
+        (tx.type === "expense" && String(tx.funding_source || "pool") === "own_pocket");
       if (txDate < cycle.startISO) {
         if (!earliestPriorISO || txDate < earliestPriorISO) earliestPriorISO = txDate;
-        if (tx.type === "contribution") {
+        if (countsAsContribution) {
           const uid = String(tx.paid_by ?? tx.recorded_by ?? "");
           if (uid) {
             priorPaid.set(uid, (priorPaid.get(uid) ?? 0) + (Number(tx.amount) || 0));
@@ -547,7 +550,7 @@ Deno.serve(async (req: Request) => {
             if (!prevEarliest || txDate < prevEarliest) earliestMemberPrior.set(uid, txDate);
           }
         }
-      } else if (txDate <= cycle.endISO && tx.type === "contribution") {
+      } else if (txDate <= cycle.endISO && countsAsContribution) {
         const uid = String(tx.paid_by ?? tx.recorded_by ?? "");
         if (uid) {
           currentWeekPaid.set(uid, (currentWeekPaid.get(uid) ?? 0) + (Number(tx.amount) || 0));

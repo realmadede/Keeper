@@ -1,3 +1,3 @@
-- Confirmation popup before deleting any need, bill, or entry so nothing gets removed by mistake.
-- Only the roommate who paid can mark paybacks settled, and records lock after 24 hours.
-- Automatic reminders every 3 days for unpaid roommate paybacks and weekly shares.
+- Cleaner House cash / Own pocket switcher when logging an expense.
+- Own-pocket purchases now save as one single entry with an Own pocket badge so editing or deleting never breaks Cash on hand.
+- Clear live preview showing whose weekly share is credited before you save.

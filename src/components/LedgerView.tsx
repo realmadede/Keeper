@@ -4,6 +4,7 @@ import { formatTZS, getInitials } from "../lib/format";
 import {
   EXPENSE_CATEGORIES,
   getCategoryMeta,
+  isOwnPocketExpense,
   type ExpenseCategoryId,
   type HouseholdMember,
   type Transaction,
@@ -87,7 +88,10 @@ export function LedgerView({
       if (filter !== "all" && tx.type !== filter) return false;
       if (categoryFilter !== "all" && tx.category !== categoryFilter) return false;
       if (memberFilter !== "all") {
-        const creditedId = tx.type === "contribution" ? tx.paid_by || tx.recorded_by : tx.recorded_by;
+        const creditedId =
+          tx.type === "contribution" || isOwnPocketExpense(tx)
+            ? tx.paid_by || tx.recorded_by
+            : tx.recorded_by;
         if (creditedId !== memberFilter && tx.recorded_by !== memberFilter) return false;
       }
       if (monthFilter !== "all" && !tx.transaction_date.startsWith(monthFilter)) return false;
@@ -104,6 +108,7 @@ export function LedgerView({
         cat.includes(q) ||
         who.includes(q) ||
         payer.includes(q) ||
+        (isOwnPocketExpense(tx) && "own pocket".includes(q)) ||
         tx.transaction_date.includes(q) ||
         amountFormatted.includes(q) ||
         (numericQuery.length > 0 && amountRaw.includes(numericQuery))
@@ -121,8 +126,12 @@ export function LedgerView({
     let pooled = 0;
     let spent = 0;
     for (const tx of filtered) {
-      if (tx.type === "contribution") pooled += tx.amount;
-      else spent += tx.amount;
+      if (tx.type === "contribution") {
+        pooled += tx.amount;
+      } else {
+        spent += tx.amount;
+        if (isOwnPocketExpense(tx)) pooled += tx.amount;
+      }
     }
     return { pooled, spent };
   }, [filtered]);

@@ -1,4 +1,5 @@
 export type TransactionType = "contribution" | "expense";
+export type TransactionFundingSource = "pool" | "own_pocket";
 
 export type ExpenseCategoryId =
   | "food"
@@ -99,6 +100,7 @@ export interface Transaction {
   recorded_by: string;
   paid_by?: string | null;
   type: TransactionType;
+  funding_source?: TransactionFundingSource;
   amount: number;
   category: TransactionCategory;
   description: string;
@@ -107,6 +109,12 @@ export interface Transaction {
   updated_at?: string | null;
   recorder?: Profile;
   payer?: Profile;
+}
+
+export function isOwnPocketExpense(
+  tx: Pick<Transaction, "type" | "funding_source">,
+): boolean {
+  return tx.type === "expense" && tx.funding_source === "own_pocket";
 }
 
 export interface HouseholdNeed {

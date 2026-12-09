@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
-import { getCategoryMeta, type Transaction } from "../types";
+import { getCategoryMeta, isOwnPocketExpense, type Transaction } from "../types";
 import { formatTZS } from "./format";
 import { generateQrMatrix } from "./qr";
 
@@ -173,6 +173,9 @@ export function buildLedgerPdfBytes(input: LedgerPdfInput): Uint8Array {
     } else {
       totalSpent += tx.amount;
       expenseCount += 1;
+      if (isOwnPocketExpense(tx)) {
+        totalContributed += tx.amount;
+      }
     }
   }
   const netBalance = totalContributed - totalSpent;
@@ -424,12 +427,20 @@ export function buildLedgerPdfBytes(input: LedgerPdfInput): Uint8Array {
 
       const textY = y - 12.5;
       const isContrib = tx.type === "contribution";
+      const ownPocket = isOwnPocketExpense(tx);
       const catLabel = truncateText(getCategoryMeta(tx.category).label, 14);
-      const rawDesc = tx.updated_at ? `${tx.description} (edited)` : tx.description;
-      const descLabel = truncateText(rawDesc, 29);
-      const memberName = isContrib
-        ? tx.payer?.full_name ?? tx.recorder?.full_name ?? "Member"
-        : tx.recorder?.full_name ?? "Member";
+      const descWithTags = [
+        tx.description,
+        ownPocket ? "(own pocket)" : "",
+        tx.updated_at ? "(edited)" : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      const descLabel = truncateText(descWithTags, 29);
+      const memberName =
+        isContrib || ownPocket
+          ? tx.payer?.full_name ?? tx.recorder?.full_name ?? "Member"
+          : tx.recorder?.full_name ?? "Member";
       const amountLabel = isContrib ? `+${formatTZS(tx.amount)}` : `-${formatTZS(tx.amount)}`;
 
       setFillRgb(82, 82, 91);
