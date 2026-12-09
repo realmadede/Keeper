@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from "react";
-import { Pencil, Trash2 } from "lucide-react";
+import { Lock, Pencil, Trash2 } from "lucide-react";
 import { formatShortDate, formatTZS, getInitials } from "../lib/format";
+import { canModifyTransaction } from "../lib/recordGuards";
 import { getCategoryMeta, type Transaction } from "../types";
+import { ConfirmDeleteModal } from "./ConfirmDeleteModal";
 
 interface TransactionListProps {
   title?: string;
@@ -27,7 +29,7 @@ export function TransactionList({
   emptyState,
 }: TransactionListProps) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [pendingDeleteTx, setPendingDeleteTx] = useState<Transaction | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const visible = maxItems ? transactions.slice(0, maxItems) : transactions;
@@ -37,7 +39,7 @@ export function TransactionList({
     try {
       await onDelete(id);
       setExpandedId(null);
-      setConfirmDeleteId(null);
+      setPendingDeleteTx(null);
     } finally {
       setDeletingId(null);
     }
@@ -79,9 +81,10 @@ export function TransactionList({
             const recordedOnBehalf =
               isContribution && tx.paid_by && tx.paid_by !== tx.recorded_by;
             const isPendingSync = tx.id.startsWith("offline-");
-            const canManage = tx.recorded_by === currentUserId && !isPendingSync;
+            const modifyPerm = isPendingSync
+              ? { allowed: false as const, reason: undefined }
+              : canModifyTransaction(tx, currentUserId);
             const isExpanded = expandedId === tx.id;
-            const confirmingDelete = confirmDeleteId === tx.id;
             const isNew = Boolean(newTransactionIds?.has(tx.id));
 
             return (
@@ -90,7 +93,6 @@ export function TransactionList({
                   type="button"
                   onClick={() => {
                     setExpandedId(isExpanded ? null : tx.id);
-                    if (isExpanded) setConfirmDeleteId(null);
                   }}
                   className="flex w-full items-center justify-between gap-3 text-left cursor-pointer"
                 >
@@ -161,49 +163,31 @@ export function TransactionList({
                       )}{" "}
                       on {tx.transaction_date}
                     </span>
-                    {canManage && (
+                    {modifyPerm.allowed ? (
                       <div className="flex items-center gap-1.5">
-                        {confirmingDelete ? (
-                          <>
-                            <span className="text-rose-700 font-medium">Delete entry?</span>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(null)}
-                              className="rounded-md bg-white px-2 py-1 text-xs font-medium text-[#52525B] border border-stone-900/10 hover:bg-stone-50 cursor-pointer"
-                            >
-                              Cancel
-                            </button>
-                            <button
-                              type="button"
-                              disabled={deletingId === tx.id}
-                              onClick={() => void handleDelete(tx.id)}
-                              className="rounded-md bg-rose-700 px-2 py-1 text-xs font-medium text-white hover:bg-rose-800 disabled:opacity-50 cursor-pointer"
-                            >
-                              {deletingId === tx.id ? "Deleting..." : "Confirm"}
-                            </button>
-                          </>
-                        ) : (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => onEdit(tx)}
-                              className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-1 text-xs font-medium text-[#1C1C1E] border border-stone-900/10 hover:bg-stone-50 cursor-pointer"
-                            >
-                              <Pencil className="h-3 w-3" />
-                              Edit
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(tx.id)}
-                              className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-1 text-xs font-medium text-rose-700 border border-rose-700/20 hover:bg-rose-50 cursor-pointer"
-                            >
-                              <Trash2 className="h-3 w-3" />
-                              Delete
-                            </button>
-                          </>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => onEdit(tx)}
+                          className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-1 text-xs font-medium text-[#1C1C1E] border border-stone-900/10 hover:bg-stone-50 cursor-pointer"
+                        >
+                          <Pencil className="h-3 w-3" />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPendingDeleteTx(tx)}
+                          className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-1 text-xs font-medium text-rose-700 border border-rose-700/20 hover:bg-rose-50 cursor-pointer"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          Delete
+                        </button>
                       </div>
-                    )}
+                    ) : modifyPerm.reason === "locked_after_24h" ? (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-0.5 text-[11px] text-[#8E8E93] border border-stone-900/[0.08]">
+                        <Lock className="h-3 w-3" />
+                        Locked after 24h
+                      </span>
+                    ) : null}
                   </div>
                 )}
               </div>
@@ -211,6 +195,23 @@ export function TransactionList({
           })}
         </div>
       )}
+
+      <ConfirmDeleteModal
+        open={Boolean(pendingDeleteTx)}
+        title="Delete record?"
+        itemLabel={pendingDeleteTx?.description || "Household entry"}
+        itemMeta={
+          pendingDeleteTx
+            ? `${pendingDeleteTx.type === "contribution" ? "+" : "-"}${formatTZS(pendingDeleteTx.amount)} · ${pendingDeleteTx.transaction_date}`
+            : undefined
+        }
+        busy={Boolean(pendingDeleteTx && deletingId === pendingDeleteTx.id)}
+        onCancel={() => setPendingDeleteTx(null)}
+        onConfirm={async () => {
+          if (!pendingDeleteTx) return;
+          await handleDelete(pendingDeleteTx.id);
+        }}
+      />
     </section>
   );
 }

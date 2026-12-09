@@ -9,7 +9,7 @@ import {
 
 interface PushEventPayload {
   table?: string;
-  event?: "INSERT" | "UPDATE";
+  event?: "INSERT" | "UPDATE" | "DELETE";
   actor_id?: string | null;
   record?: Record<string, unknown> | null;
   old_record?: Record<string, unknown> | null;
@@ -20,12 +20,20 @@ function buildMessage(
   actorFirstName: string,
 ): { title: string; body: string; tab: string } | null {
   const { table, event, record, old_record } = payload;
-  if (!record || !table || !event) return null;
+  const row = event === "DELETE" ? old_record : record;
+  if (!row || !table || !event) return null;
 
   if (table === "transactions") {
-    const amount = Number(record.amount) || 0;
-    const desc = String(record.description || "Household entry").trim();
-    const txType = String(record.type || "expense");
+    const amount = Number(row.amount) || 0;
+    const desc = String(row.description || "Household entry").trim();
+    const txType = String(row.type || "expense");
+    if (event === "DELETE") {
+      return {
+        title: "Entry removed",
+        body: `${actorFirstName} deleted ${desc} (${formatTZS(amount)})`,
+        tab: "ledger",
+      };
+    }
     if (event === "UPDATE") {
       return {
         title: "Entry edited",
@@ -48,9 +56,21 @@ function buildMessage(
   }
 
   if (table === "household_needs") {
-    const itemTitle = String(record.title || "House item").trim();
+    const itemTitle = String(row.title || "House item").trim();
+    if (event === "DELETE") {
+      const amt = Number(row.actual_amount ?? row.estimated_amount) || 0;
+      const wasBought = Boolean(row.is_bought);
+      return {
+        title: wasBought ? "Bought item removed" : "House need removed",
+        body:
+          amt > 0
+            ? `${actorFirstName} removed ${itemTitle} (${formatTZS(amt)})`
+            : `${actorFirstName} removed ${itemTitle}`,
+        tab: "budget",
+      };
+    }
     if (event === "INSERT") {
-      const est = Number(record.estimated_amount) || 0;
+      const est = Number(row.estimated_amount) || 0;
       return {
         title: "New house need",
         body:
@@ -60,8 +80,8 @@ function buildMessage(
         tab: "budget",
       };
     }
-    if (event === "UPDATE" && Boolean(record.is_bought)) {
-      const amt = Number(record.actual_amount ?? record.estimated_amount) || 0;
+    if (event === "UPDATE" && Boolean(row.is_bought)) {
+      const amt = Number(row.actual_amount ?? row.estimated_amount) || 0;
       return {
         title: "House need bought",
         body:
@@ -75,8 +95,15 @@ function buildMessage(
   }
 
   if (table === "recurring_bills") {
-    const billTitle = String(record.title || "Household bill").trim();
-    const amount = Number(record.amount) || 0;
+    const billTitle = String(row.title || "Household bill").trim();
+    const amount = Number(row.amount) || 0;
+    if (event === "DELETE") {
+      return {
+        title: "Bill removed",
+        body: `${actorFirstName} removed ${billTitle} (${formatTZS(amount)})`,
+        tab: "budget",
+      };
+    }
     if (event === "INSERT") {
       return {
         title: "New recurring bill",
@@ -86,7 +113,7 @@ function buildMessage(
     }
     if (event === "UPDATE") {
       const oldPaid = old_record?.last_paid_month ? String(old_record.last_paid_month) : null;
-      const newPaid = record.last_paid_month ? String(record.last_paid_month) : null;
+      const newPaid = row.last_paid_month ? String(row.last_paid_month) : null;
       if (newPaid && newPaid !== oldPaid) {
         return {
           title: "Bill marked paid",
@@ -155,7 +182,8 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  const householdId = payload.record?.household_id ? String(payload.record.household_id) : null;
+  const sourceRow = payload.event === "DELETE" ? payload.old_record : payload.record;
+  const householdId = sourceRow?.household_id ? String(sourceRow.household_id) : null;
   if (!householdId) {
     return new Response(JSON.stringify({ ok: true, skipped: "Missing household_id" }), {
       status: 200,

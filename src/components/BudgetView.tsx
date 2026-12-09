@@ -27,6 +27,7 @@ import {
   getBoostForWeek,
 } from "../lib/overspendPlan";
 import { sendRoommateNudge } from "../lib/pushNotifications";
+import { canConfirmPayback, getDebtItemDeletePermission } from "../lib/recordGuards";
 import {
   EXPENSE_CATEGORIES,
   type BillPaymentRecord,
@@ -42,6 +43,7 @@ import {
   type WeeklySurplusPlan,
 } from "../types";
 import { CategoryIcon } from "./CategoryIcon";
+import { ConfirmDeleteModal } from "./ConfirmDeleteModal";
 import { IosDatePicker } from "./IosDatePicker";
 import { SoftButton, SoftInput, SoftSegmented } from "./LightControls";
 
@@ -190,7 +192,17 @@ export function BudgetView({
   const [billPoolAmount, setBillPoolAmount] = useState("");
   const [billIntervalMonths, setBillIntervalMonths] = useState("1");
   const [addingBill, setAddingBill] = useState(false);
-  const [confirmDeleteBillId, setConfirmDeleteBillId] = useState<string | null>(null);
+  const [expandedPendingNeedId, setExpandedPendingNeedId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{
+    kind: "bill" | "need";
+    id: string;
+    title: string;
+    itemLabel: string;
+    itemMeta?: string;
+    warning?: string | null;
+    confirmLabel?: string;
+  } | null>(null);
+  const [deletingItem, setDeletingItem] = useState(false);
   const [expandedBillHistoryId, setExpandedBillHistoryId] = useState<string | null>(null);
   const [editingPaidBillId, setEditingPaidBillId] = useState<string | null>(null);
   const [editingPaidDateISO, setEditingPaidDateISO] = useState(() => toISODate(new Date()));
@@ -218,6 +230,9 @@ export function BudgetView({
   const [savingBoost, setSavingBoost] = useState(false);
 
   const memberCount = Math.max(1, members.length);
+  const memberIds = members.map((m) => m.user_id);
+  const isCurrentUserAdmin =
+    members.find((m) => m.user_id === currentUserId)?.role === "admin";
   const availablePoolCash = Math.max(0, summary.allTimeBalance);
 
   const activeBoost =
@@ -1821,7 +1836,6 @@ export function BudgetView({
             <div className="divide-y divide-stone-900/[0.06]">
               {bills.map((bill) => {
                 const status = getBillDueStatus(bill);
-                const confirming = confirmDeleteBillId === bill.id;
                 const editingDate = editingPaidBillId === bill.id;
                 const todayISO = toISODate(new Date());
                 const lastPaidBillISO = bill.last_paid_month
@@ -1915,13 +1929,18 @@ export function BudgetView({
                         const billRemindLabel =
                           billRemindedStatus?.billId === bill.id ? billRemindedStatus.label : null;
                         const isRemindingThisBill = remindingBillId === bill.id;
+                        const canMarkBillSettled = canConfirmPayback(bill.paid_by, currentUserId);
+                        const payerFirstName =
+                          payerMember?.profile.full_name.split(" ")[0] ?? "payer";
                         return (
                           <div className="pl-8 space-y-1.5">
                             <div className="flex items-center justify-between gap-2 text-[11px] text-[#8E8E93]">
                               <span>
                                 {allOthersSettled
-                                  ? `Everyone paid back ${payerMember?.profile.full_name.split(" ")[0] ?? "payer"}`
-                                  : `Tap as each roommate pays ${formatTZS(perMemberShare)} back`}
+                                  ? `Everyone paid back ${payerFirstName}`
+                                  : canMarkBillSettled
+                                    ? `Tap as each roommate pays ${formatTZS(perMemberShare)} back`
+                                    : `${formatTZS(perMemberShare)} each · only ${payerFirstName} confirms payback`}
                               </span>
                               {allOthersSettled ? (
                                 <span className="font-medium text-emerald-700">All settled</span>
@@ -1955,11 +1974,19 @@ export function BudgetView({
                                   <button
                                     key={m.user_id}
                                     type="button"
-                                    onClick={() => void onToggleBillMemberSettled(bill.id, m.user_id)}
-                                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                                    disabled={!canMarkBillSettled}
+                                    onClick={() => {
+                                      if (!canMarkBillSettled) return;
+                                      void onToggleBillMemberSettled(bill.id, m.user_id);
+                                    }}
+                                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors ${
                                       isSettled
                                         ? "border-emerald-700/20 bg-emerald-50 text-emerald-700"
-                                        : "border-stone-900/10 bg-[#F6F5F2] text-[#52525B] hover:border-stone-900/25"
+                                        : "border-stone-900/10 bg-[#F6F5F2] text-[#52525B]"
+                                    } ${
+                                      canMarkBillSettled
+                                        ? "hover:border-stone-900/25 cursor-pointer"
+                                        : "opacity-85 cursor-default"
                                     }`}
                                   >
                                     {isSettled && <Check className="h-3 w-3" strokeWidth={2.5} />}
@@ -2033,36 +2060,45 @@ export function BudgetView({
                         })()}
                       </div>
 
-                      {confirming ? (
-                        <div className="flex items-center gap-1.5 text-xs">
+                      {(() => {
+                        const billDelPerm = getDebtItemDeletePermission({
+                          isActiveSinglePayerDebt:
+                            status.isPaidThisMonth && paidMode === "single" && billRemainder > 0,
+                          paidBy: bill.paid_by,
+                          settledBy: bill.settled_by,
+                          memberIds,
+                          currentUserId,
+                          isAdmin: isCurrentUserAdmin,
+                        });
+                        if (!billDelPerm.allowed) return null;
+                        const unsettledTotal = billDelPerm.unsettledCount * perMemberShare;
+                        return (
                           <button
                             type="button"
-                            onClick={() => setConfirmDeleteBillId(null)}
-                            className="rounded-md bg-stone-100 px-2 py-0.5 font-medium text-[#52525B] cursor-pointer"
+                            aria-label={`Delete ${bill.title}`}
+                            onClick={() =>
+                              setPendingDelete({
+                                kind: "bill",
+                                id: bill.id,
+                                title: billDelPerm.requiresVoidWarning
+                                  ? "Void & delete bill?"
+                                  : "Delete bill?",
+                                itemLabel: bill.title,
+                                itemMeta: `${formatTZS(bill.amount)} · Due day ${bill.due_day}`,
+                                warning: billDelPerm.requiresVoidWarning
+                                  ? `${formatTZS(unsettledTotal)} is still unsettled (${billDelPerm.unsettledCount} ${billDelPerm.unsettledCount === 1 ? "roommate" : "roommates"}). Deleting this cancels pending paybacks and notifies everyone.`
+                                  : null,
+                                confirmLabel: billDelPerm.requiresVoidWarning
+                                  ? "Void & delete"
+                                  : "Delete",
+                              })
+                            }
+                            className="flex h-7 w-7 items-center justify-center rounded-md text-[#8E8E93] hover:bg-rose-50 hover:text-rose-700 transition-colors cursor-pointer"
                           >
-                            Cancel
+                            <Trash2 className="h-3.5 w-3.5" />
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setConfirmDeleteBillId(null);
-                              void onDeleteBill(bill.id);
-                            }}
-                            className="rounded-md bg-rose-700 px-2 py-0.5 font-medium text-white cursor-pointer"
-                          >
-                            Delete
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          aria-label={`Delete ${bill.title}`}
-                          onClick={() => setConfirmDeleteBillId(bill.id)}
-                          className="flex h-7 w-7 items-center justify-center rounded-md text-[#8E8E93] hover:bg-rose-50 hover:text-rose-700 transition-colors cursor-pointer"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
+                        );
+                      })()}
                     </div>
 
                     {/* Expandable Payment History for this bill */}
@@ -2412,7 +2448,15 @@ export function BudgetView({
                               }}
                               className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-stone-300 bg-white hover:border-[#1C1C1E] transition-colors cursor-pointer"
                             />
-                            <div className="min-w-0">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedPendingNeedId((prev) =>
+                                  prev === item.id ? null : item.id,
+                                )
+                              }
+                              className="min-w-0 flex-1 text-left cursor-pointer"
+                            >
                               <div className="truncate text-sm font-medium text-[#1C1C1E]">
                                 {item.title}
                                 {item.quantity && (
@@ -2426,12 +2470,13 @@ export function BudgetView({
                                   ? `Est. ${formatTZS(item.estimated_amount)} (${formatTZS(Math.round(item.estimated_amount / memberCount))}/member)${addedDateLabel ? ` · ${addedDateLabel}` : ""}`
                                   : `Added by ${item.adder?.full_name ?? "Member"}${addedDateLabel ? ` · ${addedDateLabel}` : ""}`}
                               </div>
-                            </div>
+                            </button>
                           </div>
                           <div className="flex shrink-0 items-center gap-1.5">
                             <button
                               type="button"
                               onClick={() => {
+                                setExpandedPendingNeedId(null);
                                 setBuyingNeedId(isBuying ? null : item.id);
                                 setBuyingActualAmount(
                                   item.estimated_amount ? String(item.estimated_amount) : "",
@@ -2446,16 +2491,35 @@ export function BudgetView({
                             >
                               Mark bought
                             </button>
-                            <button
-                              type="button"
-                              aria-label={`Remove ${item.title}`}
-                              onClick={() => void onDeleteNeed(item.id)}
-                              className="flex h-7 w-7 items-center justify-center rounded-md text-[#8E8E93] hover:bg-rose-50 hover:text-rose-700 transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
                           </div>
                         </div>
+
+                        {expandedPendingNeedId === item.id && !isBuying && (
+                          <div className="ml-7 flex items-center justify-between gap-2 rounded-xl bg-[#F6F5F2] px-3 py-2 text-xs text-[#52525B]">
+                            <span>
+                              Added by {item.adder?.full_name ?? "Member"}
+                              {addedDateLabel ? ` · ${addedDateLabel}` : ""}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPendingDelete({
+                                  kind: "need",
+                                  id: item.id,
+                                  title: "Remove house need?",
+                                  itemLabel: item.title,
+                                  itemMeta: item.estimated_amount
+                                    ? `Est. ${formatTZS(item.estimated_amount)}`
+                                    : item.quantity ?? undefined,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded-md border border-rose-700/20 bg-white px-2 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              Remove
+                            </button>
+                          </div>
+                        )}
 
                         {isBuying && (
                           <div className="ml-7 rounded-xl border border-stone-900/[0.08] bg-[#F6F5F2] p-3 space-y-2.5">
@@ -2695,60 +2759,107 @@ export function BudgetView({
                                 )}
                               </div>
                             </div>
-                            <button
-                              type="button"
-                              aria-label={`Delete ${item.title}`}
-                              onClick={() => void onDeleteNeed(item.id)}
-                              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#8E8E93] hover:bg-rose-50 hover:text-rose-700 transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                            {(() => {
+                              const needDelPerm = getDebtItemDeletePermission({
+                                isActiveSinglePayerDebt:
+                                  finalAmt > 0 && paidMode === "single" && needRemainder > 0,
+                                paidBy: item.paid_by,
+                                settledBy: item.settled_by,
+                                memberIds,
+                                currentUserId,
+                                isAdmin: isCurrentUserAdmin,
+                              });
+                              if (!needDelPerm.allowed) return null;
+                              const unsettledTotal = needDelPerm.unsettledCount * perMember;
+                              return (
+                                <button
+                                  type="button"
+                                  aria-label={`Delete ${item.title}`}
+                                  onClick={() =>
+                                    setPendingDelete({
+                                      kind: "need",
+                                      id: item.id,
+                                      title: needDelPerm.requiresVoidWarning
+                                        ? "Void & delete bought item?"
+                                        : "Delete bought item?",
+                                      itemLabel: item.title,
+                                      itemMeta: finalAmt > 0 ? formatTZS(finalAmt) : boughtDateLabel ?? undefined,
+                                      warning: needDelPerm.requiresVoidWarning
+                                        ? `${formatTZS(unsettledTotal)} is still unsettled (${needDelPerm.unsettledCount} ${needDelPerm.unsettledCount === 1 ? "roommate" : "roommates"}). Deleting this cancels pending paybacks and notifies everyone.`
+                                        : null,
+                                      confirmLabel: needDelPerm.requiresVoidWarning
+                                        ? "Void & delete"
+                                        : "Delete",
+                                    })
+                                  }
+                                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#8E8E93] hover:bg-rose-50 hover:text-rose-700 transition-colors cursor-pointer"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              );
+                            })()}
                           </div>
 
                           {finalAmt > 0 &&
                             paidMode === "single" &&
                             needRemainder > 0 &&
-                            otherMembers.length > 0 && (
-                              <div className="pl-7 space-y-1.5">
-                                <div className="flex items-center justify-between text-[11px] text-[#8E8E93]">
-                                  <span>
-                                    {allOthersSettled
-                                      ? `Everyone paid back ${payerMember?.profile.full_name.split(" ")[0] ?? "buyer"}`
-                                      : `Tap as each roommate pays ${formatTZS(perMember)} back`}
-                                  </span>
-                                  {allOthersSettled && (
-                                    <span className="font-medium text-emerald-700">
-                                      All settled
+                            otherMembers.length > 0 && (() => {
+                              const canMarkNeedSettled = canConfirmPayback(
+                                item.paid_by,
+                                currentUserId,
+                              );
+                              const buyerFirstName =
+                                payerMember?.profile.full_name.split(" ")[0] ?? "buyer";
+                              return (
+                                <div className="pl-7 space-y-1.5">
+                                  <div className="flex items-center justify-between text-[11px] text-[#8E8E93]">
+                                    <span>
+                                      {allOthersSettled
+                                        ? `Everyone paid back ${buyerFirstName}`
+                                        : canMarkNeedSettled
+                                          ? `Tap as each roommate pays ${formatTZS(perMember)} back`
+                                          : `${formatTZS(perMember)} each · only ${buyerFirstName} confirms payback`}
                                     </span>
-                                  )}
+                                    {allOthersSettled && (
+                                      <span className="font-medium text-emerald-700">
+                                        All settled
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {otherMembers.map((m) => {
+                                      const isSettled = settledSet.has(m.user_id);
+                                      const firstName = m.profile.full_name.split(" ")[0];
+                                      return (
+                                        <button
+                                          key={m.user_id}
+                                          type="button"
+                                          disabled={!canMarkNeedSettled}
+                                          onClick={() => {
+                                            if (!canMarkNeedSettled) return;
+                                            void onToggleNeedMemberSettled(item.id, m.user_id);
+                                          }}
+                                          className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors ${
+                                            isSettled
+                                              ? "border-emerald-700/20 bg-emerald-50 text-emerald-700"
+                                              : "border-stone-900/10 bg-[#F6F5F2] text-[#52525B]"
+                                          } ${
+                                            canMarkNeedSettled
+                                              ? "hover:border-stone-900/25 cursor-pointer"
+                                              : "opacity-85 cursor-default"
+                                          }`}
+                                        >
+                                          {isSettled && (
+                                            <Check className="h-3 w-3" strokeWidth={2.5} />
+                                          )}
+                                          <span>{firstName}</span>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
                                 </div>
-                                <div className="flex flex-wrap gap-1.5">
-                                  {otherMembers.map((m) => {
-                                    const isSettled = settledSet.has(m.user_id);
-                                    const firstName = m.profile.full_name.split(" ")[0];
-                                    return (
-                                      <button
-                                        key={m.user_id}
-                                        type="button"
-                                        onClick={() =>
-                                          void onToggleNeedMemberSettled(item.id, m.user_id)
-                                        }
-                                        className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
-                                          isSettled
-                                            ? "border-emerald-700/20 bg-emerald-50 text-emerald-700"
-                                            : "border-stone-900/10 bg-[#F6F5F2] text-[#52525B] hover:border-stone-900/25"
-                                        }`}
-                                      >
-                                        {isSettled && (
-                                          <Check className="h-3 w-3" strokeWidth={2.5} />
-                                        )}
-                                        <span>{firstName}</span>
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-                            )}
+                              );
+                            })()}
                         </div>
                       );
                     })}
@@ -2759,6 +2870,34 @@ export function BudgetView({
           )}
         </section>
       )}
+
+      <ConfirmDeleteModal
+        open={Boolean(pendingDelete)}
+        title={pendingDelete?.title ?? "Delete item?"}
+        itemLabel={pendingDelete?.itemLabel ?? ""}
+        itemMeta={pendingDelete?.itemMeta}
+        warning={pendingDelete?.warning}
+        confirmLabel={pendingDelete?.confirmLabel ?? "Delete"}
+        busy={deletingItem}
+        onCancel={() => {
+          if (!deletingItem) setPendingDelete(null);
+        }}
+        onConfirm={async () => {
+          if (!pendingDelete) return;
+          setDeletingItem(true);
+          try {
+            if (pendingDelete.kind === "bill") {
+              await onDeleteBill(pendingDelete.id);
+            } else {
+              await onDeleteNeed(pendingDelete.id);
+              setExpandedPendingNeedId(null);
+            }
+            setPendingDelete(null);
+          } finally {
+            setDeletingItem(false);
+          }
+        }}
+      />
     </div>
   );
 }

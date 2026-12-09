@@ -546,26 +546,32 @@ export function HouseholdView({
                       {s.itemCount === 1 ? "item" : "items"}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={async () => {
-                      setSettlingKey(key);
-                      try {
-                        await onSettlePairwiseDebts(
-                          s.from.user_id,
-                          s.to.user_id,
-                          s.billIds,
-                          s.needIds,
-                        );
-                      } finally {
-                        setSettlingKey(null);
-                      }
-                    }}
-                    className="shrink-0 rounded-lg bg-[#1C1C1E] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#2C2C30] disabled:opacity-50 transition-colors cursor-pointer"
-                  >
-                    {busy ? "Settling..." : "Settle all"}
-                  </button>
+                  {s.to.user_id === profile.id ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        setSettlingKey(key);
+                        try {
+                          await onSettlePairwiseDebts(
+                            s.from.user_id,
+                            s.to.user_id,
+                            s.billIds,
+                            s.needIds,
+                          );
+                        } finally {
+                          setSettlingKey(null);
+                        }
+                      }}
+                      className="shrink-0 rounded-lg bg-[#1C1C1E] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#2C2C30] disabled:opacity-50 transition-colors cursor-pointer"
+                    >
+                      {busy ? "Settling..." : "Settle all"}
+                    </button>
+                  ) : (
+                    <span className="shrink-0 rounded-lg border border-stone-900/[0.08] bg-[#F6F5F2] px-2 py-1 text-[11px] font-medium text-[#8E8E93]">
+                      {s.to.profile.full_name.split(" ")[0]} confirms
+                    </span>
+                  )}
                 </div>
               );
             })}

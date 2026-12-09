@@ -45,6 +45,11 @@ import {
   generateStatementCode,
   sanitizeStatementCode,
 } from "../lib/pdfStatement";
+import {
+  canConfirmPayback,
+  canModifyTransaction,
+  getDebtItemDeletePermission,
+} from "../lib/recordGuards";
 import { isSupabaseConfigured, supabase } from "../lib/supabase";
 import type {
   BillPaymentRecord,
@@ -1737,6 +1742,17 @@ export function useKeeperStore(): KeeperStore {
       const nowIso = new Date().toISOString();
 
       const existingTx = transactions.find((tx) => tx.id === id) ?? null;
+      if (existingTx && !isDemoMode) {
+        const perm = canModifyTransaction(existingTx, profile.id);
+        if (!perm.allowed) {
+          const msg =
+            perm.reason === "locked_after_24h"
+              ? "Entries older than 24 hours are locked to protect house records."
+              : "Only the roommate who recorded this entry can edit it.";
+          setError(msg);
+          throw new Error(msg);
+        }
+      }
       const nextAmount = Math.round(input.amount);
       const nextDesc = input.description.trim().slice(0, 200);
 
@@ -1816,6 +1832,17 @@ export function useKeeperStore(): KeeperStore {
         return;
       }
       if (!supabase || !profile) return;
+      if (existingTx) {
+        const perm = canModifyTransaction(existingTx, profile.id);
+        if (!perm.allowed) {
+          const msg =
+            perm.reason === "locked_after_24h"
+              ? "Entries older than 24 hours are locked to protect house records."
+              : "Only the roommate who recorded this entry can delete it.";
+          setError(msg);
+          throw new Error(msg);
+        }
+      }
       const { error: err } = await supabase.from("transactions").delete().eq("id", id);
       if (err) {
         setError(err.message);
@@ -2119,6 +2146,10 @@ export function useKeeperStore(): KeeperStore {
       setError(null);
       const target = needs.find((n) => n.id === needId);
       if (!target) return;
+      if (!isDemoMode && profile && !canConfirmPayback(target.paid_by, profile.id)) {
+        setError("Only the roommate who paid for this item can confirm payback.");
+        return;
+      }
       const current = target.settled_by ?? [];
       const nextSettled = current.includes(memberUserId)
         ? current.filter((uid) => uid !== memberUserId)
@@ -2185,19 +2216,58 @@ export function useKeeperStore(): KeeperStore {
   const deleteNeed = useCallback(
     async (id: string) => {
       setError(null);
+      const existingNeed = needs.find((n) => n.id === id) ?? null;
       if (isDemoMode) {
         setNeeds((prev) => prev.filter((n) => n.id !== id));
+        if (existingNeed) {
+          void recordActivityLog(
+            "delete_need",
+            "need",
+            `Removed need: ${existingNeed.title}`,
+          );
+        }
         return;
       }
       if (!supabase || !profile) return;
+      if (existingNeed) {
+        const finalAmt = existingNeed.actual_amount ?? existingNeed.estimated_amount ?? 0;
+        const poolUsed = Math.max(0, Math.min(finalAmt, existingNeed.pool_amount_used ?? 0));
+        const isAdmin =
+          members.find((m) => m.user_id === profile.id)?.role === "admin";
+        const perm = getDebtItemDeletePermission({
+          isActiveSinglePayerDebt:
+            existingNeed.is_bought &&
+            existingNeed.paid_mode === "single" &&
+            finalAmt - poolUsed > 0,
+          paidBy: existingNeed.paid_by,
+          settledBy: existingNeed.settled_by,
+          memberIds: members.map((m) => m.user_id),
+          currentUserId: profile.id,
+          isAdmin,
+        });
+        if (!perm.allowed) {
+          const msg = "Only the roommate who paid (or a house admin) can remove this item.";
+          setError(msg);
+          throw new Error(msg);
+        }
+      }
       const { error: err } = await supabase.from("household_needs").delete().eq("id", id);
       if (err) {
         setError(err.message);
         throw err;
       }
+      if (existingNeed) {
+        void recordActivityLog(
+          "delete_need",
+          "need",
+          existingNeed.is_bought
+            ? `Removed bought item: ${existingNeed.title}`
+            : `Removed need: ${existingNeed.title}`,
+        );
+      }
       await fetchHouseholdBundle(profile.id);
     },
-    [fetchHouseholdBundle, isDemoMode, profile],
+    [fetchHouseholdBundle, isDemoMode, members, needs, profile, recordActivityLog],
   );
 
   const recordBillPaymentHistory = useCallback(
@@ -2569,6 +2639,10 @@ export function useKeeperStore(): KeeperStore {
       setError(null);
       const target = bills.find((b) => b.id === billId);
       if (!target) return;
+      if (!isDemoMode && profile && !canConfirmPayback(target.paid_by, profile.id)) {
+        setError("Only the roommate who paid this bill can confirm payback.");
+        return;
+      }
       const current = target.settled_by ?? [];
       const nextSettled = current.includes(memberUserId)
         ? current.filter((uid) => uid !== memberUserId)
@@ -2614,6 +2688,10 @@ export function useKeeperStore(): KeeperStore {
 
   const settlePairwiseDebts = useCallback(
     async (fromUserId: string, toUserId: string, billIds: string[], needIds: string[]) => {
+      if (!isDemoMode && profile && toUserId !== profile.id) {
+        setError("Only the roommate who is owed money can confirm settlement.");
+        return;
+      }
       for (const billId of billIds) {
         const b = bills.find((x) => x.id === billId);
         if (!b || b.paid_mode !== "single") continue;
@@ -2646,6 +2724,27 @@ export function useKeeperStore(): KeeperStore {
         return;
       }
       if (!supabase || !profile) return;
+      if (existingBill) {
+        const poolUsed = Math.max(0, Math.min(existingBill.amount, existingBill.pool_amount_used ?? 0));
+        const isAdmin =
+          members.find((m) => m.user_id === profile.id)?.role === "admin";
+        const perm = getDebtItemDeletePermission({
+          isActiveSinglePayerDebt:
+            Boolean(existingBill.last_paid_month) &&
+            existingBill.paid_mode === "single" &&
+            existingBill.amount - poolUsed > 0,
+          paidBy: existingBill.paid_by,
+          settledBy: existingBill.settled_by,
+          memberIds: members.map((m) => m.user_id),
+          currentUserId: profile.id,
+          isAdmin,
+        });
+        if (!perm.allowed) {
+          const msg = "Only the roommate who paid this bill (or a house admin) can delete it.";
+          setError(msg);
+          throw new Error(msg);
+        }
+      }
       const { error: err } = await supabase.from("recurring_bills").delete().eq("id", id);
       if (err) {
         setError(err.message);

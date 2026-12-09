@@ -20,13 +20,41 @@ interface RecurringBillRow {
   due_day: number;
   interval_months: number | null;
   last_paid_month: string | null;
+  paid_mode: string | null;
+  paid_by: string | null;
+  settled_by: string[] | null;
+  pool_amount_used: number | null;
+  created_at: string;
 }
+
+interface BoughtNeedRow {
+  id: string;
+  household_id: string;
+  title: string;
+  actual_amount: number | null;
+  estimated_amount: number | null;
+  paid_mode: string | null;
+  paid_by: string | null;
+  settled_by: string[] | null;
+  pool_amount_used: number | null;
+  bought_at: string | null;
+  created_at: string;
+}
+
+const WEEK_MS = 7 * 86400000;
 
 function toISODateUTC(d: Date): string {
   const y = d.getUTCFullYear();
   const m = String(d.getUTCMonth() + 1).padStart(2, "0");
   const day = String(d.getUTCDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
+}
+
+function parseISODateUTC(iso: string | null | undefined): Date | null {
+  if (!iso || iso.length < 10) return null;
+  const match = iso.slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return null;
+  return new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
 }
 
 /**
@@ -41,7 +69,7 @@ function getTodayEAT(): Date {
 function getWeekCycleInfo(
   todayUTC: Date,
   startDayOfWeek: number,
-): { startISO: string; endISO: string; dayIndex: number } {
+): { startISO: string; endISO: string; dayIndex: number; startMs: number } {
   const currentDay = todayUTC.getUTCDay();
   const delta = (currentDay - startDayOfWeek + 7) % 7;
   const start = new Date(todayUTC.getTime() - delta * 86400000);
@@ -50,7 +78,15 @@ function getWeekCycleInfo(
     startISO: toISODateUTC(start),
     endISO: toISODateUTC(end),
     dayIndex: delta,
+    startMs: start.getTime(),
   };
+}
+
+function toCycleStartMs(iso: string, startDayOfWeek: number): number {
+  const dt = parseISODateUTC(iso) ?? new Date(Date.UTC(2026, 0, 1));
+  const diff = -((dt.getUTCDay() - startDayOfWeek + 7) % 7);
+  dt.setUTCDate(dt.getUTCDate() + diff);
+  return dt.getTime();
 }
 
 function resolveStartWeekday(earliestTxISO: string | null, householdCreatedAt: string): number {
@@ -136,6 +172,7 @@ Deno.serve(async (req: Request) => {
 
   let totalSent = 0;
   let totalBillPushesSent = 0;
+  let totalPaybackPushesSent = 0;
   let totalSkipped = 0;
   const staleTokens: string[] = [];
 
@@ -144,19 +181,47 @@ Deno.serve(async (req: Request) => {
     const householdName = String(hh.name || "your household");
     const baseShare = Number(hh.member_weekly_share) || 0;
 
-    const [{ data: memberRows }, { data: billRows }] = await Promise.all([
-      supabaseAdmin
-        .from("household_members")
-        .select("user_id, profiles(full_name)")
-        .eq("household_id", householdId),
-      supabaseAdmin
-        .from("recurring_bills")
-        .select("id, household_id, title, amount, due_day, interval_months, last_paid_month")
-        .eq("household_id", householdId),
-    ]);
+    const [{ data: memberRows }, { data: billRows }, { data: boughtNeedRows }, { data: billPayRows }] =
+      await Promise.all([
+        supabaseAdmin
+          .from("household_members")
+          .select("user_id, joined_at, profiles(full_name)")
+          .eq("household_id", householdId),
+        supabaseAdmin
+          .from("recurring_bills")
+          .select(
+            "id, household_id, title, amount, due_day, interval_months, last_paid_month, paid_mode, paid_by, settled_by, pool_amount_used, created_at",
+          )
+          .eq("household_id", householdId),
+        supabaseAdmin
+          .from("household_needs")
+          .select(
+            "id, household_id, title, actual_amount, estimated_amount, paid_mode, paid_by, settled_by, pool_amount_used, bought_at, created_at",
+          )
+          .eq("household_id", householdId)
+          .eq("is_bought", true)
+          .eq("paid_mode", "single"),
+        supabaseAdmin
+          .from("bill_payments")
+          .select("bill_id, paid_date")
+          .eq("household_id", householdId)
+          .order("paid_date", { ascending: false })
+          .limit(200),
+      ]);
 
     const memberIds = (memberRows ?? []).map((m) => String(m.user_id)).filter(Boolean);
     if (memberIds.length === 0) continue;
+
+    const firstNameByUser = new Map<string, string>();
+    const joinedIsoByUser = new Map<string, string>();
+    for (const m of memberRows ?? []) {
+      const uid = String(m.user_id);
+      const prof = m.profiles as { full_name?: string } | { full_name?: string }[] | null;
+      const fullName = Array.isArray(prof) ? prof[0]?.full_name : prof?.full_name;
+      const firstName = String(fullName || "A roommate").trim().split(/\s+/)[0] || "A roommate";
+      firstNameByUser.set(uid, firstName);
+      if (m.joined_at) joinedIsoByUser.set(uid, String(m.joined_at).slice(0, 10));
+    }
 
     const { data: allTokenRows } = await supabaseAdmin
       .from("device_push_tokens")
@@ -245,19 +310,201 @@ Deno.serve(async (req: Request) => {
     }
 
     // -------------------------------------------------------------------
+    // Part C: Automatic Overdue Roommate Payback Reminders (every 3 days: Day 3, 6, 9...)
+    // Deduplicated via push_reminder_log (reminder_day = 3 for debtors, 5 for creditors)
+    // -------------------------------------------------------------------
+    const memberCount = Math.max(1, memberIds.length);
+    const latestBillPaidDate = new Map<string, string>();
+    for (const bp of billPayRows ?? []) {
+      const bid = String(bp.bill_id);
+      if (!latestBillPaidDate.has(bid) && bp.paid_date) {
+        latestBillPaidDate.set(bid, String(bp.paid_date));
+      }
+    }
+
+    type OverdueDebtItem = {
+      creditorId: string;
+      debtorId: string;
+      title: string;
+      share: number;
+      daysAgo: number;
+    };
+    const overdueDebts: OverdueDebtItem[] = [];
+
+    for (const bill of (billRows ?? []) as RecurringBillRow[]) {
+      if (!bill.last_paid_month || bill.paid_mode !== "single" || !bill.paid_by) continue;
+      if (!memberIds.includes(bill.paid_by)) continue;
+      const poolUsed = Math.max(0, Math.min(bill.amount, Number(bill.pool_amount_used) || 0));
+      const remainder = Math.max(0, Number(bill.amount) - poolUsed);
+      if (remainder <= 0) continue;
+      const paidDate =
+        parseISODateUTC(latestBillPaidDate.get(bill.id)) ?? parseISODateUTC(bill.created_at);
+      if (!paidDate) continue;
+      const daysAgo = Math.floor((todayEAT.getTime() - paidDate.getTime()) / 86400000);
+      if (daysAgo < 3 || daysAgo % 3 !== 0) continue;
+
+      const share = Math.round(remainder / memberCount);
+      const settled = new Set(Array.isArray(bill.settled_by) ? bill.settled_by.map(String) : []);
+      for (const uid of memberIds) {
+        if (uid === bill.paid_by || settled.has(uid)) continue;
+        overdueDebts.push({
+          creditorId: bill.paid_by,
+          debtorId: uid,
+          title: bill.title,
+          share,
+          daysAgo,
+        });
+      }
+    }
+
+    for (const need of (boughtNeedRows ?? []) as BoughtNeedRow[]) {
+      if (!need.paid_by || !memberIds.includes(need.paid_by)) continue;
+      const finalAmt = Number(need.actual_amount ?? need.estimated_amount ?? 0);
+      if (finalAmt <= 0) continue;
+      const poolUsed = Math.max(0, Math.min(finalAmt, Number(need.pool_amount_used) || 0));
+      const remainder = Math.max(0, finalAmt - poolUsed);
+      if (remainder <= 0) continue;
+      const paidDate = parseISODateUTC(need.bought_at ?? need.created_at);
+      if (!paidDate) continue;
+      const daysAgo = Math.floor((todayEAT.getTime() - paidDate.getTime()) / 86400000);
+      if (daysAgo < 3 || daysAgo % 3 !== 0) continue;
+
+      const share = Math.round(remainder / memberCount);
+      const settled = new Set(Array.isArray(need.settled_by) ? need.settled_by.map(String) : []);
+      for (const uid of memberIds) {
+        if (uid === need.paid_by || settled.has(uid)) continue;
+        overdueDebts.push({
+          creditorId: need.paid_by,
+          debtorId: uid,
+          title: need.title,
+          share,
+          daysAgo,
+        });
+      }
+    }
+
+    if (overdueDebts.length > 0) {
+      const { data: paybackLogs } = await supabaseAdmin
+        .from("push_reminder_log")
+        .select("user_id, reminder_day")
+        .eq("household_id", householdId)
+        .eq("week_start_iso", todayISO)
+        .in("reminder_day", [3, 5]);
+
+      const debtorNotifiedToday = new Set(
+        (paybackLogs ?? [])
+          .filter((r) => Number(r.reminder_day) === 3)
+          .map((r) => String(r.user_id)),
+      );
+      const creditorNotifiedToday = new Set(
+        (paybackLogs ?? [])
+          .filter((r) => Number(r.reminder_day) === 5)
+          .map((r) => String(r.user_id)),
+      );
+
+      // Group per debtor
+      const byDebtor = new Map<string, OverdueDebtItem[]>();
+      const byCreditor = new Map<string, { debtors: Set<string>; total: number; maxDays: number }>();
+      for (const d of overdueDebts) {
+        if (!byDebtor.has(d.debtorId)) byDebtor.set(d.debtorId, []);
+        byDebtor.get(d.debtorId)!.push(d);
+        const cEntry = byCreditor.get(d.creditorId) ?? {
+          debtors: new Set<string>(),
+          total: 0,
+          maxDays: 0,
+        };
+        cEntry.debtors.add(d.debtorId);
+        cEntry.total += d.share;
+        cEntry.maxDays = Math.max(cEntry.maxDays, d.daysAgo);
+        byCreditor.set(d.creditorId, cEntry);
+      }
+
+      // Notify each debtor
+      for (const [debtorId, items] of byDebtor.entries()) {
+        if (debtorNotifiedToday.has(debtorId)) continue;
+        const tokens = tokensByUser.get(debtorId) ?? [];
+        if (tokens.length === 0) continue;
+
+        const debtorName = firstNameByUser.get(debtorId) ?? "there";
+        const totalOwed = items.reduce((s, i) => s + i.share, 0);
+        const firstItem = items[0];
+        const creditorName = firstNameByUser.get(firstItem.creditorId) ?? "a roommate";
+        const body =
+          items.length === 1
+            ? `Hi ${debtorName}, you still owe ${creditorName} ${formatTZS(totalOwed)} for ${firstItem.title} (${firstItem.daysAgo} days ago).`
+            : `Hi ${debtorName}, you still have ${formatTZS(totalOwed)} in unsettled paybacks (${items.length} items) in ${householdName}.`;
+
+        const res = await sendFcmMessages(sa, tokens, {
+          title: "Payback reminder",
+          body,
+          data: {
+            type: "payback_overdue",
+            tab: "household",
+            household_id: householdId,
+          },
+        });
+        staleTokens.push(...res.invalidTokens);
+        if (res.sent > 0) {
+          totalPaybackPushesSent += res.sent;
+          await supabaseAdmin.from("push_reminder_log").upsert(
+            {
+              household_id: householdId,
+              user_id: debtorId,
+              week_start_iso: todayISO,
+              reminder_day: 3,
+            },
+            { onConflict: "household_id,user_id,week_start_iso,reminder_day" },
+          );
+        }
+      }
+
+      // Notify each creditor with a concise digest
+      for (const [creditorId, summary] of byCreditor.entries()) {
+        if (creditorNotifiedToday.has(creditorId)) continue;
+        const tokens = tokensByUser.get(creditorId) ?? [];
+        if (tokens.length === 0) continue;
+
+        const count = summary.debtors.size;
+        const res = await sendFcmMessages(sa, tokens, {
+          title: "Pending paybacks",
+          body: `${count} ${count === 1 ? "roommate still owes" : "roommates still owe"} you ${formatTZS(summary.total)} from ${summary.maxDays}+ days ago.`,
+          data: {
+            type: "payback_creditor_digest",
+            tab: "household",
+            household_id: householdId,
+          },
+        });
+        staleTokens.push(...res.invalidTokens);
+        if (res.sent > 0) {
+          totalPaybackPushesSent += res.sent;
+          await supabaseAdmin.from("push_reminder_log").upsert(
+            {
+              household_id: householdId,
+              user_id: creditorId,
+              week_start_iso: todayISO,
+              reminder_day: 5,
+            },
+            { onConflict: "household_id,user_id,week_start_iso,reminder_day" },
+          );
+        }
+      }
+    }
+
+    // -------------------------------------------------------------------
     // Part B: Every-2-Day Unpaid Weekly Contribution Reminders (day 2, 4, 6)
+    // Accounts for multi-week advance credit and prior shortfall (matches analytics.ts)
     // -------------------------------------------------------------------
     if (baseShare <= 0) continue;
 
-    const { data: earliestRows } = await supabaseAdmin
+    const { data: allTxRows } = await supabaseAdmin
       .from("transactions")
-      .select("transaction_date")
+      .select("type, paid_by, recorded_by, amount, transaction_date")
       .eq("household_id", householdId)
-      .order("transaction_date", { ascending: true })
-      .limit(1);
+      .lte("transaction_date", cycleEndOrToday(todayEAT))
+      .order("transaction_date", { ascending: true });
 
-    const earliestISO = earliestRows?.[0]?.transaction_date
-      ? String(earliestRows[0].transaction_date)
+    const earliestISO = allTxRows?.[0]?.transaction_date
+      ? String(allTxRows[0].transaction_date)
       : null;
     const startDay = resolveStartWeekday(earliestISO, String(hh.created_at || ""));
     const cycle = getWeekCycleInfo(todayEAT, startDay);
@@ -273,43 +520,85 @@ Deno.serve(async (req: Request) => {
     const activeBoost = boosts.find((b) => b?.weekStartISO === cycle.startISO);
     const effectiveShare = baseShare + Math.max(0, Number(activeBoost?.extraPerMember) || 0);
 
-    const [{ data: contribRows }, { data: sentLogRows }] = await Promise.all([
-      supabaseAdmin
-        .from("transactions")
-        .select("paid_by, recorded_by, amount")
-        .eq("household_id", householdId)
-        .eq("type", "contribution")
-        .gte("transaction_date", cycle.startISO)
-        .lte("transaction_date", cycle.endISO),
-      supabaseAdmin
-        .from("push_reminder_log")
-        .select("user_id")
-        .eq("household_id", householdId)
-        .eq("week_start_iso", cycle.startISO)
-        .eq("reminder_day", cycle.dayIndex),
-    ]);
+    const { data: sentLogRows } = await supabaseAdmin
+      .from("push_reminder_log")
+      .select("user_id")
+      .eq("household_id", householdId)
+      .eq("week_start_iso", cycle.startISO)
+      .eq("reminder_day", cycle.dayIndex);
 
     const alreadyNotified = new Set((sentLogRows ?? []).map((r) => String(r.user_id)));
-    const paidByMember = new Map<string, number>();
-    for (const tx of contribRows ?? []) {
-      const uid = String(tx.paid_by ?? tx.recorded_by ?? "");
-      if (!uid) continue;
-      paidByMember.set(uid, (paidByMember.get(uid) ?? 0) + (Number(tx.amount) || 0));
+
+    const currentWeekPaid = new Map<string, number>();
+    const priorPaid = new Map<string, number>();
+    const earliestMemberPrior = new Map<string, string>();
+    let earliestPriorISO: string | null = null;
+
+    for (const tx of allTxRows ?? []) {
+      const txDate = String(tx.transaction_date || "");
+      if (!txDate) continue;
+      if (txDate < cycle.startISO) {
+        if (!earliestPriorISO || txDate < earliestPriorISO) earliestPriorISO = txDate;
+        if (tx.type === "contribution") {
+          const uid = String(tx.paid_by ?? tx.recorded_by ?? "");
+          if (uid) {
+            priorPaid.set(uid, (priorPaid.get(uid) ?? 0) + (Number(tx.amount) || 0));
+            const prevEarliest = earliestMemberPrior.get(uid);
+            if (!prevEarliest || txDate < prevEarliest) earliestMemberPrior.set(uid, txDate);
+          }
+        }
+      } else if (txDate <= cycle.endISO && tx.type === "contribution") {
+        const uid = String(tx.paid_by ?? tx.recorded_by ?? "");
+        if (uid) {
+          currentWeekPaid.set(uid, (currentWeekPaid.get(uid) ?? 0) + (Number(tx.amount) || 0));
+        }
+      }
     }
 
-    for (const m of memberRows ?? []) {
-      const uid = String(m.user_id);
-      if (!uid || alreadyNotified.has(uid)) continue;
-      const contributed = paidByMember.get(uid) ?? 0;
-      const remaining = Math.max(0, effectiveShare - contributed);
+    for (const uid of memberIds) {
+      if (alreadyNotified.has(uid)) continue;
+      const contributedThisWeek = currentWeekPaid.get(uid) ?? 0;
+      const priorContributed = priorPaid.get(uid) ?? 0;
+
+      let carryOverCredit = 0;
+      let priorShortfall = 0;
+      if (priorContributed > 0 && earliestPriorISO) {
+        const joinedISO = joinedIsoByUser.get(uid) ?? earliestPriorISO;
+        const memberFirst = earliestMemberPrior.get(uid);
+        const anchorISO =
+          memberFirst && memberFirst < joinedISO
+            ? memberFirst
+            : joinedISO > earliestPriorISO
+              ? joinedISO
+              : earliestPriorISO;
+        if (anchorISO < cycle.startISO) {
+          const anchorCycleMs = toCycleStartMs(anchorISO, startDay);
+          const anchorCycleISO = toISODateUTC(new Date(anchorCycleMs));
+          const elapsedWeeks = Math.max(1, Math.round((cycle.startMs - anchorCycleMs) / WEEK_MS));
+          let priorBoostSum = 0;
+          for (const b of boosts) {
+            if (
+              b?.weekStartISO &&
+              b.weekStartISO >= anchorCycleISO &&
+              b.weekStartISO < cycle.startISO
+            ) {
+              priorBoostSum += Math.max(0, Number(b.extraPerMember) || 0);
+            }
+          }
+          const priorExpected = elapsedWeeks * baseShare + priorBoostSum;
+          carryOverCredit = Math.max(0, priorContributed - priorExpected);
+          priorShortfall = Math.max(0, priorExpected - priorContributed);
+        }
+      }
+
+      const effectiveContributed = contributedThisWeek + carryOverCredit - priorShortfall;
+      const remaining = Math.max(0, effectiveShare - effectiveContributed);
       if (remaining <= 0) continue;
 
       const tokens = tokensByUser.get(uid) ?? [];
       if (tokens.length === 0) continue;
 
-      const prof = m.profiles as { full_name?: string } | { full_name?: string }[] | null;
-      const fullName = Array.isArray(prof) ? prof[0]?.full_name : prof?.full_name;
-      const firstName = String(fullName || "there").trim().split(/\s+/)[0] || "there";
+      const firstName = firstNameByUser.get(uid) ?? "there";
 
       const res = await sendFcmMessages(sa, tokens, {
         title: "Weekly contribution reminder",
@@ -345,8 +634,13 @@ Deno.serve(async (req: Request) => {
       ok: true,
       sent: totalSent,
       billPushesSent: totalBillPushesSent,
+      paybackPushesSent: totalPaybackPushesSent,
       skippedHouseholds: totalSkipped,
     }),
     { status: 200, headers: { "Content-Type": "application/json" } },
   );
 });
+
+function cycleEndOrToday(todayUTC: Date): string {
+  return toISODateUTC(new Date(todayUTC.getTime() + 7 * 86400000));
+}

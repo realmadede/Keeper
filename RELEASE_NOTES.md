@@ -1,3 +1,3 @@
-- When someone pays for 2 or more weeks at once, extra money is saved for the upcoming weeks instead of mixing into this week.
-- Faster app opening with your house records ready right away.
-- Cleaner, simpler update messages.
+- Confirmation popup before deleting any need, bill, or entry so nothing gets removed by mistake.
+- Only the roommate who paid can mark paybacks settled, and records lock after 24 hours.
+- Automatic reminders every 3 days for unpaid roommate paybacks and weekly shares.
