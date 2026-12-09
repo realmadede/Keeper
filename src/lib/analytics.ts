@@ -1,6 +1,7 @@
 import {
   EXPENSE_CATEGORIES,
   getCategoryMeta,
+  isOwnPocketExpense,
   type ExpenseCategoryId,
   type HouseholdMember,
   type HouseholdNeed,
@@ -423,7 +424,7 @@ export function computeAllTimeBalance(transactions: Transaction[]): number {
   let balance = 0;
   for (const t of transactions) {
     if (t.type === "contribution") balance += t.amount;
-    else balance -= t.amount;
+    else if (!isOwnPocketExpense(t)) balance -= t.amount;
   }
   return balance;
 }
@@ -455,15 +456,23 @@ export function computePeriodSummary(
   let totalContributed = 0;
   let totalSpent = 0;
   for (const t of periodTransactions) {
-    if (t.type === "contribution") totalContributed += t.amount;
-    else totalSpent += t.amount;
+    if (t.type === "contribution") {
+      totalContributed += t.amount;
+    } else {
+      totalSpent += t.amount;
+      if (isOwnPocketExpense(t)) totalContributed += t.amount;
+    }
   }
 
   let prevContributed = 0;
   let prevSpent = 0;
   for (const t of prevTransactions) {
-    if (t.type === "contribution") prevContributed += t.amount;
-    else prevSpent += t.amount;
+    if (t.type === "contribution") {
+      prevContributed += t.amount;
+    } else {
+      prevSpent += t.amount;
+      if (isOwnPocketExpense(t)) prevContributed += t.amount;
+    }
   }
 
   let dailySeries: DailyBarPoint[];
@@ -482,8 +491,12 @@ export function computePeriodSummary(
     for (const t of periodTransactions) {
       const point = dailyMap.get(t.transaction_date);
       if (!point) continue;
-      if (t.type === "contribution") point.contributed += t.amount;
-      else point.spent += t.amount;
+      if (t.type === "contribution") {
+        point.contributed += t.amount;
+      } else {
+        point.spent += t.amount;
+        if (isOwnPocketExpense(t)) point.contributed += t.amount;
+      }
     }
     dailySeries = currentPeriod.days.map((d) => dailyMap.get(d.iso)!);
   } else {
@@ -507,8 +520,12 @@ export function computePeriodSummary(
       const dayOfMonth = Number(t.transaction_date.slice(8, 10));
       if (!dayOfMonth) continue;
       const bucketIdx = Math.min(bucketCount - 1, Math.floor((dayOfMonth - 1) / 7));
-      if (t.type === "contribution") dailySeries[bucketIdx].contributed += t.amount;
-      else dailySeries[bucketIdx].spent += t.amount;
+      if (t.type === "contribution") {
+        dailySeries[bucketIdx].contributed += t.amount;
+      } else {
+        dailySeries[bucketIdx].spent += t.amount;
+        if (isOwnPocketExpense(t)) dailySeries[bucketIdx].contributed += t.amount;
+      }
     }
   }
 
@@ -572,10 +589,12 @@ export function computePeriodSummary(
     let contributedThisWeek = 0;
     let spentRecordedThisWeek = 0;
     for (const t of periodTransactions) {
-      if (t.type === "contribution") {
+      const countsAsContribution = t.type === "contribution" || isOwnPocketExpense(t);
+      if (countsAsContribution) {
         const creditedUserId = t.paid_by || t.recorded_by;
         if (creditedUserId === member.user_id) contributedThisWeek += t.amount;
-      } else if (t.recorded_by === member.user_id) {
+      }
+      if (t.type === "expense" && t.recorded_by === member.user_id) {
         spentRecordedThisWeek += t.amount;
       }
     }
@@ -583,7 +602,7 @@ export function computePeriodSummary(
     let priorContributed = 0;
     let earliestMemberPriorISO: string | null = null;
     for (const t of priorTransactions) {
-      if (t.type === "contribution") {
+      if (t.type === "contribution" || isOwnPocketExpense(t)) {
         const creditedUserId = t.paid_by || t.recorded_by;
         if (creditedUserId === member.user_id) {
           priorContributed += t.amount;
@@ -770,9 +789,10 @@ export function computeMemberTotals(
     });
   }
 
-  // 1. Contributions
+  // 1. Contributions (including single-entry own-pocket expenses credited toward weekly share)
   for (const t of transactions) {
-    if (t.type !== "contribution") continue;
+    const ownPocket = isOwnPocketExpense(t);
+    if (t.type !== "contribution" && !ownPocket) continue;
     if (scope === "this_month" && !t.transaction_date.startsWith(monthPrefix)) continue;
     const creditedId = t.paid_by || t.recorded_by;
     const entry = byUser.get(creditedId);
@@ -780,7 +800,9 @@ export function computeMemberTotals(
     entry.contributionsPaid += t.amount;
     entry.items.push({
       source: "contribution",
-      label: t.description || "Weekly contribution",
+      label: ownPocket
+        ? `${t.description || "Household purchase"} (own pocket)`
+        : t.description || "Weekly contribution",
       amount: t.amount,
       dateLabel: t.transaction_date,
     });
@@ -1074,6 +1096,7 @@ export function computeMonthlyRecap(
         totalPooled += tx.amount;
       } else {
         totalSpent += tx.amount;
+        if (isOwnPocketExpense(tx)) totalPooled += tx.amount;
         if (tx.category !== "contribution") {
           catCurr.set(tx.category, (catCurr.get(tx.category) ?? 0) + tx.amount);
         }

@@ -9,6 +9,7 @@ import type {
   RecurringBill,
   Transaction,
   TransactionCategory,
+  TransactionFundingSource,
   TransactionType,
 } from "../types";
 
@@ -29,6 +30,7 @@ export type OfflineQueueItem =
         description: string;
         transaction_date: string;
         paid_by: string;
+        funding_source?: TransactionFundingSource;
       };
     }
   | {

@@ -1,11 +1,12 @@
-import type {
-  ActiveTab,
-  BudgetSubTab,
-  HouseholdActivityLog,
-  HouseholdMember,
-  HouseholdNeed,
-  RecurringBill,
-  Transaction,
+import {
+  isOwnPocketExpense,
+  type ActiveTab,
+  type BudgetSubTab,
+  type HouseholdActivityLog,
+  type HouseholdMember,
+  type HouseholdNeed,
+  type RecurringBill,
+  type Transaction,
 } from "../types";
 import { getBillDueStatus } from "./analytics";
 import { formatTZS } from "./format";
@@ -137,6 +138,7 @@ export function buildHouseholdInbox(params: {
     const isSelf = tx.recorded_by === currentUserId;
     const actor = isSelf ? "You" : getMemberFirstName(members, tx.recorded_by);
 
+    const ownPocket = isOwnPocketExpense(tx);
     items.push({
       id: `tx:${tx.id}:${wasEdited ? updatedMs : createdMs}`,
       kind: wasEdited ? "edit" : "entry",
@@ -144,8 +146,10 @@ export function buildHouseholdInbox(params: {
         ? "Entry edited"
         : tx.type === "contribution"
           ? "New contribution"
-          : "New expense",
-      body: `${actor} ${wasEdited ? "updated" : tx.type === "contribution" ? "added" : "recorded"} ${formatTZS(tx.amount)} · ${tx.description}`,
+          : ownPocket
+            ? "New expense (own pocket)"
+            : "New expense",
+      body: `${actor} ${wasEdited ? "updated" : tx.type === "contribution" ? "added" : "recorded"} ${formatTZS(tx.amount)}${!wasEdited && ownPocket ? " from own pocket" : ""} · ${tx.description}`,
       timestampMs: ts,
       timeLabel: formatRelativeTime(ts, nowMs),
       tab: "ledger",

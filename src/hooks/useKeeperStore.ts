@@ -62,6 +62,7 @@ import type {
   StatementVerificationRecord,
   Transaction,
   TransactionCategory,
+  TransactionFundingSource,
   TransactionType,
   WeeklyBoostEntry,
   WeeklySurplusPlan,
@@ -78,6 +79,7 @@ export interface TransactionInput {
   description: string;
   transaction_date: string;
   paid_by?: string;
+  funding_source?: TransactionFundingSource;
 }
 
 export interface KeeperStore {
@@ -613,6 +615,7 @@ export function useKeeperStore(): KeeperStore {
               recorded_by: recordedById,
               paid_by: paidById,
               type: row.type === "contribution" ? "contribution" : "expense",
+              funding_source: row.funding_source === "own_pocket" ? "own_pocket" : "pool",
               amount: Number(row.amount),
               category: row.category as TransactionCategory,
               description: String(row.description),
@@ -1620,7 +1623,12 @@ export function useKeeperStore(): KeeperStore {
     async (input: TransactionInput) => {
       setError(null);
       if (!household || !profile) return;
-      const paidById = input.type === "contribution" ? input.paid_by || profile.id : profile.id;
+      const fundingSource: TransactionFundingSource =
+        input.type === "expense" && input.funding_source === "own_pocket" ? "own_pocket" : "pool";
+      const paidById =
+        input.type === "contribution" || fundingSource === "own_pocket"
+          ? input.paid_by || profile.id
+          : profile.id;
 
       if (isDemoMode) {
         const payerProfile = members.find((m) => m.user_id === paidById)?.profile ?? profile;
@@ -1630,6 +1638,7 @@ export function useKeeperStore(): KeeperStore {
           recorded_by: profile.id,
           paid_by: paidById,
           type: input.type,
+          funding_source: fundingSource,
           amount: Math.round(input.amount),
           category: input.type === "contribution" ? "contribution" : input.category,
           description: input.description.trim(),
@@ -1666,6 +1675,7 @@ export function useKeeperStore(): KeeperStore {
             description: input.description.trim(),
             transaction_date: input.transaction_date,
             paid_by: paidById,
+            funding_source: fundingSource,
           },
         });
         setPendingSyncCount(nextQueue.length);
@@ -1676,6 +1686,7 @@ export function useKeeperStore(): KeeperStore {
           recorded_by: profile.id,
           paid_by: paidById,
           type: input.type,
+          funding_source: fundingSource,
           amount: Math.round(input.amount),
           category: targetCategory,
           description: input.description.trim(),
@@ -1705,6 +1716,7 @@ export function useKeeperStore(): KeeperStore {
           recorded_by: profile.id,
           paid_by: paidById,
           type: input.type,
+          funding_source: fundingSource,
           amount: Math.round(input.amount),
           category: targetCategory,
           description: input.description.trim(),
@@ -1716,6 +1728,7 @@ export function useKeeperStore(): KeeperStore {
             recorded_by: profile.id,
             paid_by: paidById,
             type: input.type,
+            funding_source: fundingSource,
             amount: Math.round(input.amount),
             category: "security_internet",
             description: input.description.trim(),
@@ -1747,7 +1760,12 @@ export function useKeeperStore(): KeeperStore {
     async (id: string, input: TransactionInput) => {
       setError(null);
       if (!household || !profile) return;
-      const paidById = input.type === "contribution" ? input.paid_by || profile.id : profile.id;
+      const fundingSource: TransactionFundingSource =
+        input.type === "expense" && input.funding_source === "own_pocket" ? "own_pocket" : "pool";
+      const paidById =
+        input.type === "contribution" || fundingSource === "own_pocket"
+          ? input.paid_by || profile.id
+          : profile.id;
       const nowIso = new Date().toISOString();
 
       const existingTx = transactions.find((tx) => tx.id === id) ?? null;
@@ -1774,6 +1792,7 @@ export function useKeeperStore(): KeeperStore {
                 ? {
                     ...tx,
                     type: input.type,
+                    funding_source: fundingSource,
                     amount: nextAmount,
                     category: input.type === "contribution" ? "contribution" : input.category,
                     description: nextDesc,
@@ -1804,6 +1823,7 @@ export function useKeeperStore(): KeeperStore {
         .from("transactions")
         .update({
           type: input.type,
+          funding_source: fundingSource,
           amount: nextAmount,
           category: input.type === "contribution" ? "contribution" : input.category,
           description: nextDesc,
@@ -2931,11 +2951,16 @@ export function useKeeperStore(): KeeperStore {
     for (const item of queue) {
       try {
         if (item.kind === "add_transaction") {
+          const queuedSource =
+            item.payload.type === "expense" && item.payload.funding_source === "own_pocket"
+              ? "own_pocket"
+              : "pool";
           let { error: err } = await supabase.from("transactions").insert({
             household_id: item.householdId,
             recorded_by: profile.id,
             paid_by: item.payload.paid_by,
             type: item.payload.type,
+            funding_source: queuedSource,
             amount: item.payload.amount,
             category: item.payload.category,
             description: item.payload.description,
@@ -2947,6 +2972,7 @@ export function useKeeperStore(): KeeperStore {
               recorded_by: profile.id,
               paid_by: item.payload.paid_by,
               type: item.payload.type,
+              funding_source: queuedSource,
               amount: item.payload.amount,
               category: "security_internet",
               description: item.payload.description,
@@ -3164,6 +3190,8 @@ export function useKeeperStore(): KeeperStore {
           recorded_by: safeUserId(t.recorded_by),
           paid_by: safeUserId(t.paid_by ?? t.recorded_by),
           type: t.type === "contribution" ? "contribution" : "expense",
+          funding_source:
+            t.type === "expense" && t.funding_source === "own_pocket" ? "own_pocket" : "pool",
           amount: Math.max(1, Math.round(Number(t.amount) || 0)),
           category: t.type === "contribution" ? "contribution" : t.category,
           description: String(t.description ?? "").trim().slice(0, 200) || "Restored entry",

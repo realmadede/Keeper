@@ -873,4 +873,57 @@ describe("computeWhoOwesWhom", () => {
     });
     expect(picks[1].description).toBe("LUKU");
   });
+
+  it("handles single-entry own_pocket expenses without changing Cash on hand", () => {
+    const txs: Transaction[] = [
+      {
+        id: "c-u1",
+        household_id: "h1",
+        recorded_by: "u1",
+        paid_by: "u1",
+        type: "contribution",
+        funding_source: "pool",
+        amount: 15000,
+        category: "contribution",
+        description: "Weekly pool",
+        transaction_date: "2026-11-16",
+        created_at: "2026-11-16T09:00:00Z",
+      },
+      {
+        id: "e-u2-pocket",
+        household_id: "h1",
+        recorded_by: "u1",
+        paid_by: "u2",
+        type: "expense",
+        funding_source: "own_pocket",
+        amount: 10000,
+        category: "food",
+        description: "Rice & tomatoes",
+        transaction_date: "2026-11-17",
+        created_at: "2026-11-17T10:00:00Z",
+      },
+    ];
+
+    const summary = computePeriodSummary(txs, MEMBERS, 15000, "this_week", new Date(2026, 10, 18), 1, 45000);
+    // Cash on hand stays exact at 15,000 (u1's cash); u2's 10,000 own-pocket cancels out
+    expect(summary.allTimeBalance).toBe(15000);
+    expect(summary.totalSpent).toBe(10000);
+    expect(summary.totalContributed).toBe(25000);
+    expect(summary.remainingBalance).toBe(15000);
+
+    // Credited to paid_by (u2), even though u1 recorded it
+    const u2 = summary.memberStatuses.find((s) => s.member.user_id === "u2")!;
+    expect(u2.contributedThisWeek).toBe(10000);
+    expect(u2.remainingDue).toBe(5000);
+
+    // Counted in member totals and monthly recap
+    const totals = computeMemberTotals(MEMBERS, txs, [], [], "all_time");
+    const u2Total = totals.find((t) => t.member.user_id === "u2")!;
+    expect(u2Total.contributionsPaid).toBe(10000);
+    expect(u2Total.items[0].label).toContain("own pocket");
+
+    const recap = computeMonthlyRecap(txs, new Date(2026, 10, 20));
+    expect(recap.totalPooled).toBe(25000);
+    expect(recap.totalSpent).toBe(10000);
+  });
 });

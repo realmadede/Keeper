@@ -677,27 +677,16 @@ export function App() {
   const handleAddTransaction = async (
     input: TransactionInput,
     prefill?: TransactionPrefill | null,
-    options?: { outOfPocketBy?: string },
   ) => {
     await store.addTransaction(input);
-    if (input.type === "expense" && options?.outOfPocketBy) {
-      await store.addTransaction({
-        type: "contribution",
-        amount: input.amount,
-        category: "contribution",
-        description: `Out-of-pocket: ${input.description}`.slice(0, 200),
-        transaction_date: input.transaction_date,
-        paid_by: options.outOfPocketBy,
-      });
-    }
     if (prefill?.needId) {
       await store.toggleNeed(prefill.needId, true);
     }
     if (prefill?.billId) {
       await store.markBillPaid(prefill.billId);
     }
-    if (input.type === "expense" && options?.outOfPocketBy) {
-      showToast(`Recorded ${formatTZS(input.amount)} expense & credited share`);
+    if (input.type === "expense" && input.funding_source === "own_pocket") {
+      showToast(`Recorded ${formatTZS(input.amount)} from own pocket · share credited`);
       return;
     }
     const verb = input.type === "contribution" ? "contribution" : "expense";

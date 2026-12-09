@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Check, FileText, X } from "lucide-react";
+import { FileText, X } from "lucide-react";
 import type { TransactionInput } from "../hooks/useKeeperStore";
 import { computeFrequentExpenses } from "../lib/analytics";
 import { formatTZS, getInitials, toISODate } from "../lib/format";
@@ -8,6 +8,7 @@ import {
   type ExpenseCategoryId,
   type HouseholdMember,
   type Transaction,
+  type TransactionFundingSource,
   type TransactionType,
 } from "../types";
 import { CategoryIcon } from "./CategoryIcon";
@@ -35,7 +36,6 @@ interface AddTransactionModalProps {
   onSubmit: (
     input: TransactionInput,
     prefill?: TransactionPrefill | null,
-    options?: { outOfPocketBy?: string },
   ) => Promise<void>;
   onUpdate?: (id: string, input: TransactionInput) => Promise<void>;
 }
@@ -58,7 +58,7 @@ export function AddTransactionModal({
   const [amount, setAmount] = useState("");
   const [category, setCategory] = useState<ExpenseCategoryId>("food");
   const [paidBy, setPaidBy] = useState(currentUserId);
-  const [paidOutOfPocket, setPaidOutOfPocket] = useState(false);
+  const [fundingSource, setFundingSource] = useState<TransactionFundingSource>("pool");
   const [description, setDescription] = useState("");
   const [date, setDate] = useState(() => toISODate(new Date()));
   const [submitting, setSubmitting] = useState(false);
@@ -84,7 +84,6 @@ export function AddTransactionModal({
   useEffect(() => {
     if (!open) return;
     setFormError(null);
-    setPaidOutOfPocket(false);
     if (editingTransaction) {
       setType(editingTransaction.type);
       setAmount(String(editingTransaction.amount));
@@ -92,6 +91,11 @@ export function AddTransactionModal({
         editingTransaction.category === "contribution" ? "food" : editingTransaction.category,
       );
       setPaidBy(editingTransaction.paid_by || editingTransaction.recorded_by);
+      setFundingSource(
+        editingTransaction.type === "expense" && editingTransaction.funding_source === "own_pocket"
+          ? "own_pocket"
+          : "pool",
+      );
       setDescription(editingTransaction.description);
       setDate(editingTransaction.transaction_date);
     } else if (prefillDraft) {
@@ -99,6 +103,7 @@ export function AddTransactionModal({
       setAmount(prefillDraft.amount ? String(prefillDraft.amount) : "");
       setCategory(prefillDraft.category ?? "food");
       setPaidBy(currentUserId);
+      setFundingSource("pool");
       setDescription(prefillDraft.description ?? "");
       setDate(toISODate(new Date()));
     } else {
@@ -106,6 +111,7 @@ export function AddTransactionModal({
       setAmount("");
       setCategory("food");
       setPaidBy(currentUserId);
+      setFundingSource("pool");
       setDescription("");
       setDate(toISODate(new Date()));
     }
@@ -127,13 +133,17 @@ export function AddTransactionModal({
         ? "Weekly household contribution"
         : EXPENSE_CATEGORIES.find((c) => c.id === category)?.label ?? "Household purchase");
 
+    const resolvedFundingSource: TransactionFundingSource =
+      type === "expense" ? fundingSource : "pool";
     const payload: TransactionInput = {
       type,
       amount: numericAmount,
       category: type === "contribution" ? "contribution" : category,
       description: cleanDesc,
       transaction_date: date,
-      paid_by: type === "contribution" ? paidBy : currentUserId,
+      paid_by:
+        type === "contribution" || resolvedFundingSource === "own_pocket" ? paidBy : currentUserId,
+      funding_source: resolvedFundingSource,
     };
 
     setSubmitting(true);
@@ -141,11 +151,7 @@ export function AddTransactionModal({
       if (editingTransaction && onUpdate) {
         await onUpdate(editingTransaction.id, payload);
       } else {
-        await onSubmit(
-          payload,
-          prefillDraft,
-          type === "expense" && paidOutOfPocket ? { outOfPocketBy: paidBy } : undefined,
-        );
+        await onSubmit(payload, prefillDraft);
       }
       onClose();
     } catch (err) {
@@ -277,40 +283,46 @@ export function AddTransactionModal({
             </div>
           </div>
 
-          {/* Out-of-Pocket Toggle (Expenses only, when creating a new entry) */}
-          {!isEditing && type === "expense" && (
-            <div className="rounded-xl border border-stone-900/[0.08] bg-[#F6F5F2] p-3 space-y-2.5">
-              <button
-                type="button"
-                role="checkbox"
-                aria-checked={paidOutOfPocket}
-                onClick={() => setPaidOutOfPocket((v) => !v)}
-                className="flex w-full items-start gap-2.5 text-left cursor-pointer"
-              >
-                <span
-                  className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors ${
-                    paidOutOfPocket
-                      ? "border-[#1C1C1E] bg-[#1C1C1E] text-white"
-                      : "border-stone-300 bg-white text-transparent"
-                  }`}
-                >
-                  <Check className="h-3 w-3" strokeWidth={2.5} />
-                </span>
-                <div className="min-w-0">
-                  <div className="text-xs font-medium text-[#1C1C1E]">
-                    Paid from own pocket (count toward weekly share)
-                  </div>
-                  <p className="text-[11px] text-[#52525B] mt-0.5">
-                    Logs the expense and credits a matching contribution so the cash box balance
-                    stays exact
-                  </p>
+          {/* Paid From Segmented Selector (Expenses only) */}
+          {type === "expense" && (() => {
+            const payerMember = members.find((m) => m.user_id === paidBy);
+            const payerFirstName =
+              payerMember?.profile?.full_name?.trim().split(/\s+/)[0] || "your";
+            const possessivePayer =
+              paidBy === currentUserId ? "your" : `${payerFirstName}'s`;
+            return (
+              <div className="space-y-2.5">
+                <div>
+                  <label className="block text-xs font-medium text-[#52525B] mb-1.5">
+                    Paid from
+                  </label>
+                  <SoftSegmented
+                    value={fundingSource}
+                    onValueChange={(v) => setFundingSource(v as TransactionFundingSource)}
+                    items={[
+                      { value: "pool", label: "House cash" },
+                      { value: "own_pocket", label: "Own pocket" },
+                    ]}
+                  />
                 </div>
-              </button>
-            </div>
-          )}
+                {fundingSource === "own_pocket" && (
+                  <div className="rounded-xl border border-stone-900/[0.08] bg-[#F6F5F2] px-3 py-2.5 space-y-1">
+                    <p className="text-xs font-medium text-[#1C1C1E] leading-snug">
+                      Counts {hasValidPreview ? formatTZS(parsedPreview) : "this purchase"} toward{" "}
+                      {possessivePayer} weekly share. Cash on hand stays unchanged.
+                    </p>
+                    <p className="text-[11px] text-[#52525B] leading-snug">
+                      Want roommates to pay you back directly? Log it in Budget -&gt; Needs or
+                      Bills.
+                    </p>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
-          {/* Paid By Picker (Contributions OR Out-of-Pocket Expenses) */}
-          {(type === "contribution" || (!isEditing && type === "expense" && paidOutOfPocket)) &&
+          {/* Paid By Picker (Contributions OR Own-Pocket Expenses) */}
+          {(type === "contribution" || (type === "expense" && fundingSource === "own_pocket")) &&
             members.length > 0 && (
               <div>
                 <label className="block text-xs font-medium text-[#52525B] mb-1.5">
@@ -418,8 +430,8 @@ export function AddTransactionModal({
                 ? "Save changes"
                 : type === "contribution"
                   ? "Record contribution"
-                  : paidOutOfPocket
-                    ? "Record expense & credit share"
+                  : fundingSource === "own_pocket"
+                    ? "Record own-pocket expense"
                     : "Record expense"}
           </SoftButton>
         </form>
