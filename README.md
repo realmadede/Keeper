@@ -2,49 +2,96 @@
 
 **Shared household budget and ledger for roommates in Tanzania (TZS).**
 
-Keeper runs on the web (`main` branch) and as a standalone Android APK (`Android` branch, built with Capacitor). It uses **React 19**, **TypeScript**, **Tailwind CSS v4**, **[Glisse](https://github.com/0kzh/glisse)** Liquid Glass controls, and **Supabase** (Auth, PostgreSQL, Row-Level Security, and Realtime).
+Keeper runs on the **Web** (`main` branch, deployed on Vercel with [Glisse](https://github.com/0kzh/glisse) Liquid Glass controls) and as a standalone **Android APK** (`Android` branch, built with Capacitor and lightweight CSS glass). It is powered by **React 19**, **TypeScript**, **Tailwind CSS v4**, and **Supabase** (Auth, PostgreSQL, Row-Level Security, Realtime, and Edge Functions with Firebase Cloud Messaging).
+
+---
+
+## Table of Contents
+
+- [Documentation](#documentation)
+- [Features](#features)
+  - [Household Budgeting & Ledger](#household-budgeting--ledger)
+  - [Record & Payback Safety](#record--payback-safety)
+  - [Verifiable PDF Statements & QR Scanner](#verifiable-pdf-statements--qr-scanner)
+  - [Push Notifications & Automated Reminders](#push-notifications--automated-reminders)
+  - [Web vs. Android Experience](#web-vs-android-experience)
+- [Repository Layout](#repository-layout)
+- [Setup & Self-Hosting](#setup--self-hosting)
+  - [Option A: Local Demo Mode (No Backend)](#option-a-local-demo-mode-no-backend)
+  - [Option B: Connect Supabase & Deploy on Vercel](#option-b-connect-supabase--deploy-on-vercel)
+- [Android App (`Android` Branch)](#android-app-android-branch)
+- [Security Architecture](#security-architecture)
+- [Verification](#verification)
+
+---
+
+## Documentation
+
+| Guide | Covers |
+| --- | --- |
+| [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) | Branch model (`main` vs. `Android`), module map, accounting rules, and native Android plugins |
+| [`docs/BACKEND.md`](./docs/BACKEND.md) | Supabase schema, RLS policies, Option A triggers, Edge Functions, FCM push, and `pg_cron` reminders |
+| [`docs/RELEASE.md`](./docs/RELEASE.md) | Web CI/CD, signed Android APK builds, GitHub secrets, `RELEASE_NOTES.md`, and `min_app_version` rollout |
+| [`AGENTS.md`](./AGENTS.md) / [`GEMINI.md`](./GEMINI.md) | Engineering and AI coding guidelines (with [`EXAMPLES.md`](./EXAMPLES.md)) |
 
 ---
 
 ## Features
 
 ### Household Budgeting & Ledger
-- **Private Households & 8-Character Invite Keys**: Create a household or join with an 8-character key, QR code, or `?join=CODE` link.
+- **Private Households & 8-Character Invite Keys**: Create a shared house or join using an 8-character House Key, QR code, or `?join=CODE` invite link.
 - **Email & Google Sign-In**: Sign in with email/password or Google OAuth, with custom recovery emails ([`supabase/templates/recovery.html`](./supabase/templates/recovery.html)).
-- **Weekly & Monthly Views (`W1-W5`)**: Switch across `This Week`, `Last Week`, `2 Weeks Ago`, `This Month`, and `Last Month`, plus an end-of-month recap comparing this month against last month with 1-tap monthly PDF export.
-- **Carry-Over Pool, Advance Credit & Shortfalls**: Tracks both the active period's remaining balance and all-time Cash on Hand. Early payments carry forward as advance credit; shortfalls carry into the next week with a 1-tap **Remind** button. Supports one-time weekly boosts, overspend recovery plans, and applying leftover cash to lower the next week's shares.
-- **Recurring Bills & House Needs**: Track monthly or multi-month bills and shared shopping needs (with added dates and bought-date picker), split equally or track 1-member paybacks (`Who owes whom`), and optionally use leftover pool cash.
-- **Household Activity Log**: Records edits (with old and new amounts), deleted entries, budget updates, removed bills, member changes, invite rotations, and backup restores in **House → Activity log**.
+- **Weekly & Monthly Views (`W1-W5`)**: Switch across `This Week`, `Last Week`, `2 Weeks Ago`, `This Month`, and `Last Month`, with a zero-dependency daily/weekly bar chart, category breakdown, and an end-of-month recap with 1-tap PDF export.
+- **Single-Entry `Own pocket` Expenses**: Switch between **House cash** and **Own pocket** when logging or editing an expense. Selecting `Own pocket` saves one single record (`funding_source = 'own_pocket'`) that credits that roommate's weekly share while keeping physical **Cash on hand** unchanged — with a live preview before saving and an `Own pocket` badge in the ledger.
+- **Multi-Week Advance Credit & Shortfalls**: Paying two or more weeks ahead reserves the excess for future weeks (`reservedForFutureWeeks`) and carries forward credit automatically instead of inflating the current week. Unpaid shortfalls carry into the next week with a 1-tap **Remind** button. Also supports one-time weekly boosts, overspend recovery plans, and applying leftover cash to lower next week's shares.
+- **Recurring Bills & House Needs**: Track monthly or multi-month recurring bills and shared shopping needs, split equally or record 1-member purchases (`Paid by 1 member` / `Bought by 1 member`), optionally apply leftover pool cash, and track pairwise settlements in **House -> Who owes whom**.
+- **Household Activity Log**: Permanently logs edits (with old and new amounts), deletions, budget updates, member changes, invite rotations, and backup restores in **House -> Activity log**.
 
-### Verifiable PDF Statements & Built-In QR Scanner
-- **PDF Ledger Statements**: Export filtered ledger records as a clean PDF featuring the Keeper vector logo, summary totals, and a unique verification QR code (`KPR-XXXX-XXXX` + SHA-256 content digest).
-- **In-App Verification (Camera, Screenshot, or Manual Code)**: Tap **Verify** in **Ledger** to check whether a PDF is genuine and still matches live records. Android uses **Google ML Kit** (QR auto-zoom, low-light flashlight, and offline screenshot decoding); Web uses live rear camera + image picker (`BarcodeDetector` with lazy-loaded `jsqr` fallback). Verification is household-locked via RLS.
+### Record & Payback Safety
+- **Delete Confirmations Everywhere**: Deleting any house need, recurring bill, or ledger transaction opens a confirmation dialog (`ConfirmDeleteModal`). Pending need deletion is separated from `Mark bought` (tap the item title to reveal `Remove`) to prevent accidental taps.
+- **Payer-Only Payback Settlement**: Only the roommate who paid (`paid_by`) can mark a share settled on single-payer bills, bought needs, and `Who owes whom` — enforced in both the UI and a Postgres `BEFORE UPDATE` trigger.
+- **Debtor Delete Protection**: Debtors cannot delete active single-payer paid bills or bought needs (enforced via Postgres RLS). If a payer or admin deletes one with unsettled paybacks, the confirmation modal explicitly warns how many roommates still owe.
+- **24-Hour Transaction Lock**: Ledger entries can only be edited or deleted by the roommate who recorded them within 24 hours; older entries show a `Locked` badge and are protected by RLS.
 
-### Security, Offline Mode & Accessibility
-- **Offline-First & Live Alerts**: Loads cached household records without internet, queues offline entries (`Pending sync`), and sends real-time Android heads-up notifications and live in-app banners for roommate entries, needs, and bills.
-- **4-Digit PIN Lock, Biometrics & Auto-Lock Timer**: Banking-style circular keypad with wrong-PIN shake feedback, optional fingerprint/face unlock, and configurable auto-lock delay (`Immediately`, `1 min`, `5 min`).
-- **Phone Transfer & Theft Safety**: In **Account**, sign out all other devices in one tap if a phone is lost or stolen, walk through a 3-step phone transfer checklist, save or verify PBKDF2 + AES-256-GCM encrypted `.keeper` backups, and let admins restore missing records from a backup without creating duplicates.
-- **Text Size Engine**: Switch between **Small (`92%`)**, **Normal (`100%`)**, and **Large (`110%`)** in **Account** with a live preview before applying. Uses text-only typography token scaling so card layouts never shift or overlap.
+### Verifiable PDF Statements & QR Scanner
+- **PDF Ledger Statements**: Export filtered ledger records as a self-contained A4 PDF featuring the Keeper vector logo, summary totals (accounting for `own_pocket` entries), and a unique verification QR code (`KPR-XXXX-XXXX` + SHA-256 content digest).
+- **In-App Verification (Camera, Screenshot, or Manual Code)**: Tap **Verify** in **Ledger** to verify authenticity against live household records. Android uses native **Google ML Kit** (`QrScannerPlugin.java`, with auto-zoom, flashlight, and offline screenshot decoding); Web uses rear camera + image picker (`BarcodeDetector` with lazy-loaded `jsqr` fallback).
+
+### Push Notifications & Automated Reminders
+- **Instant Roommate Push Alerts (`send-household-push`)**: Database triggers fire real-time FCM v1 notifications when a roommate adds, edits, or deletes a transaction, house need, or recurring bill.
+- **Automated Daily Reminders (`send-contribution-reminders`)**: Scheduled via `pg_cron` (East Africa Time):
+  - **Recurring bills**: 2 days before due, due today, and 1 day overdue.
+  - **Unpaid weekly shares**: Every 2 days (days 2, 4, and 6 of the household's week cycle), factoring in multi-week advance credit, shortfalls, and `own_pocket` expenses.
+  - **Overdue paybacks**: Every 3 days (day 3, 6, 9, ...) for unsettled single-payer bills and bought needs, notifying each debtor who still owes plus a concise digest to the roommate who is owed.
+- **1-Tap Roommate Nudge (`send-roommate-nudge`)**: Manually nudge a roommate directly from the weekly pool or payback card.
+
+### Web vs. Android Experience
+- **Keeper Web (`main`)**: Uses **Glisse** (`glisse@1.0.2`) Liquid Glass controls and a web-native **Account** screen with **Profile & Password**, **Display** (`Text size`), **Security & data** (`Active sessions -> Log out others` and encrypted `.keeper` backup export/check/restore), a **Keeper for Android** download card, and the live top-bar Notifications Inbox.
+- **Keeper Android (`Android`)**: Uses lightweight CSS glass tuned for smooth scrolling on mid-range Android devices, and includes mobile-native features: 3-slide onboarding, **4-digit PIN lock** with configurable auto-lock delay (`Immediately`, `1 min`, `5 min`), **fingerprint/face unlock**, **offline cache & `Pending sync` queue**, **Moving to a new phone** transfer flow, native **FCM push alerts**, and an **in-app APK updater** (`AppUpdaterPlugin.java`).
+- **Text Size Engine (Both Platforms)**: Switch between **Small (`92%`)**, **Normal (`100%`)**, and **Large (`110%`)** in **Account** with a live preview before applying.
 
 ---
 
-## Android App (`Android` Branch)
+## Repository Layout
 
-Keeper's standalone Android app lives on the [`Android`](https://github.com/realmadede/Keeper/tree/Android) branch:
-
-- **Native Android Experience**: 3-slide onboarding, custom Keeper launcher icon, deep links (`app.keeper.household://`), hardware Back button support, heads-up notification channel (`keeper_alerts`), native PDF/backup saving to Downloads + Share sheet (`PdfExporterPlugin.java`), and native Google ML Kit QR scanning (`QrScannerPlugin.java`).
-- **Signed Release APKs via GitHub Actions**: Pushes to `Android` build a signed `Keeper.apk` (`.github/workflows/android-apk.yml`), read plain-language changelog notes from `RELEASE_NOTES.md`, and publish to GitHub Releases.
-- **Remote Minimum Version Gate**: Raising `min_app_version` in Supabase's `app_config` table prompts older APKs to update.
-- **Required GitHub Actions Secrets**:
-  - `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`
-  - `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`
-- **Local Android build**:
-  ```bash
-  git checkout Android
-  npm ci
-  ANDROID_HOME=$HOME/Android/Sdk npm run android:apk
-  npm run android:install
-  ```
+```text
+Keeper/
+├── docs/                  # Architecture, backend, and release guides
+├── src/
+│   ├── components/        # Views, modals, charts, and Apple-minimal UI controls
+│   ├── hooks/             # useKeeperStore (state, Supabase sync, offline queue, guards)
+│   ├── lib/               # Analytics, recordGuards, PDF/QR, backup encryption, updater, tests
+│   └── types.ts           # Shared TypeScript models & funding-source helpers
+├── supabase/
+│   ├── functions/         # Edge Functions: send-household-push, send-contribution-reminders,
+│   │                      # send-roommate-nudge, _shared/fcm.ts
+│   ├── migrations/        # Ordered PostgreSQL migrations (source of truth)
+│   ├── templates/         # Auth email templates (recovery.html)
+│   └── schema.sql         # Consolidated full schema for manual SQL Editor setup
+├── android/               # Capacitor Android project & native Java plugins (Android branch)
+├── .github/workflows/     # ci-cd.yml (Web) and android-apk.yml (Android APK)
+└── RELEASE_NOTES.md       # Plain-language changelog published on Android GitHub Releases
+```
 
 ---
 
@@ -63,9 +110,9 @@ Open `http://localhost:5173` and click **Preview demo household**. Demo data is 
 
 1. **Create a Supabase project** at [supabase.com](https://supabase.com).
 2. **Apply the database schema** using either:
-   - **Git Migrations**: Connect this repo so Supabase applies [`supabase/migrations/`](./supabase/migrations/) via [`supabase/config.toml`](./supabase/config.toml).
+   - **Git Migrations (Recommended)**: Connect this repo so Supabase applies [`supabase/migrations/`](./supabase/migrations/) via [`supabase/config.toml`](./supabase/config.toml).
    - **Manual SQL Editor**: Paste [`supabase/schema.sql`](./supabase/schema.sql) into the Supabase SQL Editor and run it.
-3. **Auth settings**: Turn off **Confirm email** under **Authentication → Providers → Email** if you want immediate entry after sign-up. Optionally configure Google OAuth and set your **Site URL**.
+3. **Auth settings**: Turn off **Confirm email** under **Authentication -> Providers -> Email** if you want immediate entry after sign-up. Optionally configure Google OAuth and set your **Site URL**.
 4. **Local `.env`**:
    ```bash
    cp .env.example .env
@@ -75,15 +122,37 @@ Open `http://localhost:5173` and click **Preview demo household**. Demo data is 
    VITE_SUPABASE_ANON_KEY=your-public-anon-key
    ```
 5. **Deploy on Vercel**: Import the repo with Root Directory `./`, add the two `VITE_SUPABASE_*` environment variables, and deploy. Security headers and SPA routing live in [`vercel.json`](./vercel.json).
+6. **Optional Push Notifications**: Follow [`docs/BACKEND.md`](./docs/BACKEND.md#push-notifications--edge-functions) to deploy the three Edge Functions, configure `FIREBASE_SERVICE_ACCOUNT_JSON`, and enable daily `pg_cron` reminders.
+
+---
+
+## Android App (`Android` Branch)
+
+Keeper's standalone Android app lives on the [`Android`](https://github.com/realmadede/Keeper/tree/Android) branch and publishes signed release APKs to the `android-latest` GitHub Release whenever changes are pushed to `Android`.
+
+- **Native Plugins**: `AppUpdaterPlugin.java` (in-app APK download & install), `PdfExporterPlugin.java` (Downloads + Share sheet), and `QrScannerPlugin.java` (Google ML Kit QR scanner).
+- **Required GitHub Actions Secrets**: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, and `GOOGLE_SERVICES_JSON_B64` (for FCM remote push).
+- **Local Android Build**:
+  ```bash
+  git checkout Android
+  npm ci
+  ANDROID_HOME=$HOME/Android/Sdk npm run android:apk
+  npm run android:install
+  ```
+
+See [`docs/RELEASE.md`](./docs/RELEASE.md) for the full release checklist and `app_config.min_app_version` update flow.
 
 ---
 
 ## Security Architecture
 
-- **Household-Locked Row-Level Security (RLS)**: Enabled on every table (`profiles`, `households`, `household_members`, `transactions`, `household_needs`, `recurring_bills`, `bill_payments`, `statement_verifications`, `household_activity_logs`, `invite_join_attempts`, `app_feedback`, `app_config`). Members can only access records belonging to their own household.
-- **Rate Limiting**: `join_household_by_code()` blocks invite brute-forcing after 5 failed guesses in 15 minutes (8-character key, $32^8 \approx 1.1\times 10^{12}$ combinations). `guard_transaction_insert()` limits writes to 30 transactions per 10 minutes per user and checks `paid_by` membership.
-- **Server-Side Audit Protection**: `guard_transaction_update()` locks `id`, `household_id`, `recorded_by`, and `created_at` on the server and stamps `updated_at = now()`. `household_activity_logs` allows only `SELECT` and `INSERT` (no editing or deleting audit rows).
-- **Client Hardening**: Supabase PKCE auth (`flowType: "pkce"`), on-device AES-256-GCM backup encryption (`PBKDF2-SHA256`, 150,000 iterations), and strict CSP/security headers in [`vercel.json`](./vercel.json).
+- **Household-Locked Row-Level Security (RLS)**: Enabled across all application tables (`profiles`, `households`, `household_members`, `transactions`, `household_needs`, `recurring_bills`, `bill_payments`, `statement_verifications`, `household_activity_logs`, `invite_join_attempts`, `app_feedback`, `app_config`, `device_push_tokens`, `push_reminder_log`, `push_dispatch_config`).
+- **Option A Data Integrity Guards**:
+  - `transactions` `UPDATE` and `DELETE` are restricted by RLS to `recorded_by = auth.uid()` within a 24-hour grace window.
+  - `private.guard_settlement_changes()` blocks non-payers from mutating `settled_by` on single-payer bills and bought needs.
+  - `household_needs` and `recurring_bills` `DELETE` policies prevent debtors from deleting active single-payer items.
+- **Rate Limiting & Audit Immutability**: `join_household_by_code()` blocks brute-force invite guesses after 5 failed attempts in 15 minutes (8-character key, $32^8 \approx 1.1\times 10^{12}$ combinations). `guard_transaction_insert()` limits writes to 30 entries per 10 minutes per user. `household_activity_logs` permits only `SELECT` and `INSERT`.
+- **Client Hardening**: Supabase PKCE auth (`flowType: "pkce"`), on-device PBKDF2-SHA256 (150,000 iterations) + AES-256-GCM `.keeper` backup encryption, and strict CSP/security headers in [`vercel.json`](./vercel.json).
 
 ---
 
@@ -91,7 +160,9 @@ Open `http://localhost:5173` and click **Preview demo household**. Demo data is 
 
 ```bash
 npm run typecheck   # TypeScript strict check
-npm test            # Vitest suite (analytics, backup, export, fontScale, notifications, offlineQueue, overspendPlan, pdfStatement, security)
+npm test            # Vitest suite (analytics, appUpdater, backup, export, fontScale, inbox,
+                    # notifications, offlineQueue, overspendPlan, pdfStatement,
+                    # pushNotifications, recordGuards, security)
 npm run build       # Production Vite bundle
 ```
 
