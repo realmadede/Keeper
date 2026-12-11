@@ -1,4 +1,5 @@
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
+import { Button } from "glisse";
 import { X } from "lucide-react";
 
 interface SoftInputProps
@@ -52,35 +53,28 @@ interface SoftButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 /**
- * Quiet control button sharing the 12px control radius and warm-stone palette.
+ * Glisse Liquid Glass button, keeping the SoftButton API used across the app.
  */
 export function SoftButton({
   variant = "glass",
   tint,
   icon,
   children,
-  className = "",
-  style,
   type = "button",
   ...props
 }: SoftButtonProps) {
-  const variantClasses =
-    variant === "filled"
-      ? "bg-[#1C1C1E] text-white hover:bg-[#2C2C30]"
-      : variant === "destructive"
-        ? "border border-rose-700/20 bg-rose-50/70 text-rose-700 hover:bg-rose-100/70"
-        : "border border-stone-900/10 bg-white text-[#1C1C1E] hover:bg-stone-50";
-
   return (
-    <button
+    <Button
       type={type}
-      style={variant === "filled" && tint ? { ...style, backgroundColor: tint } : style}
-      className={`inline-flex h-10 items-center justify-center gap-2 rounded-xl px-4 text-sm font-medium transition-[transform,background-color,border-color] duration-100 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900 disabled:opacity-45 disabled:pointer-events-none cursor-pointer select-none ${variantClasses} ${className}`}
+      size="lg"
+      variant={variant === "filled" ? "filled" : "glass"}
+      destructive={variant === "destructive"}
+      tint={tint}
+      icon={icon}
       {...props}
     >
-      {icon && <span className="flex shrink-0 items-center">{icon}</span>}
       {children}
-    </button>
+    </Button>
   );
 }
 

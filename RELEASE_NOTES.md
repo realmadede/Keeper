@@ -1,2 +1,2 @@
-- Liquid Glass (Glisse) is back on the bottom navigation dock.
-- The period picker (this week, last week, this month…) now opens as a Liquid Glass menu.
+- Buttons across the app now use Liquid Glass.
+- The Ledger search field now uses a Liquid Glass search bar.

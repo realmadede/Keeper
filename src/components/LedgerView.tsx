@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { FileText, RotateCcw, Search, SearchX, ShieldCheck } from "lucide-react";
+import { SearchField } from "glisse";
+import { FileText, RotateCcw, SearchX, ShieldCheck } from "lucide-react";
 import { formatTZS, getInitials } from "../lib/format";
 import {
   EXPENSE_CATEGORIES,
@@ -10,7 +11,7 @@ import {
   type Transaction,
 } from "../types";
 import { CategoryIcon } from "./CategoryIcon";
-import { SoftButton, SoftInput, SoftSegmented } from "./LightControls";
+import { SoftButton, SoftSegmented } from "./LightControls";
 import { TransactionList } from "./TransactionList";
 
 const PAGE_SIZE = 25;
@@ -163,16 +164,14 @@ export function LedgerView({
   return (
     <div className="space-y-4">
       <div className="space-y-2.5">
-        <SoftInput
-          type="search"
-          clearable
+        <SearchField
+          size="lg"
           placeholder="Search ledger"
           value={query}
           onValueChange={(v) => {
             setQuery(v);
             setVisibleCount(PAGE_SIZE);
           }}
-          icon={<Search className="h-4 w-4" />}
         />
         <SoftSegmented
           value={filter}
