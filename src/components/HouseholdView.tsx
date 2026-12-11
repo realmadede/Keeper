@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Button, Dialog } from "glisse";
 import {
   ArrowRight,
   Check,
@@ -429,7 +430,6 @@ export function HouseholdView({
           {members.map((m) => {
             const isSelf = m.user_id === profile.id;
             const isBusy = busyMemberId === m.user_id;
-            const confirmingRemove = confirmRemoveId === m.user_id;
 
             return (
               <div key={m.user_id} className="py-3 first:pt-1 last:pb-0">
@@ -463,52 +463,26 @@ export function HouseholdView({
 
                 {isAdmin && !isSelf && (
                   <div className="mt-2 flex flex-wrap items-center justify-end gap-1.5 pl-12">
-                    {confirmingRemove ? (
-                      <>
-                        <span className="mr-auto text-xs text-rose-700 font-medium leading-snug">
-                          Remove from house? They lose access right away (useful if their phone was
-                          stolen) and can rejoin later with an invite code.
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmRemoveId(null)}
-                          className="rounded-md bg-stone-100 px-2 py-1 text-xs font-medium text-[#52525B] hover:bg-stone-200 transition-colors cursor-pointer"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => void handleRemove(m.user_id)}
-                          className="rounded-md bg-rose-700 px-2 py-1 text-xs font-medium text-white hover:bg-rose-800 disabled:opacity-50 transition-colors cursor-pointer"
-                        >
-                          {isBusy ? "Removing..." : "Confirm"}
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        {m.role !== "admin" && (
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => void handlePromote(m.user_id)}
-                            className="inline-flex items-center gap-1 rounded-md bg-stone-100 px-2 py-1 text-xs font-medium text-[#1C1C1E] hover:bg-stone-200 disabled:opacity-50 transition-colors cursor-pointer"
-                          >
-                            <ShieldPlus className="h-3 w-3" />
-                            Make admin
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => setConfirmRemoveId(m.user_id)}
-                          className="inline-flex items-center gap-1 rounded-md bg-rose-50 px-2 py-1 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50 transition-colors cursor-pointer"
-                        >
-                          <UserMinus className="h-3 w-3" />
-                          Remove
-                        </button>
-                      </>
+                    {m.role !== "admin" && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void handlePromote(m.user_id)}
+                        className="inline-flex items-center gap-1 rounded-md bg-stone-100 px-2 py-1 text-xs font-medium text-[#1C1C1E] hover:bg-stone-200 disabled:opacity-50 transition-colors cursor-pointer"
+                      >
+                        <ShieldPlus className="h-3 w-3" />
+                        Make admin
+                      </button>
                     )}
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => setConfirmRemoveId(m.user_id)}
+                      className="inline-flex items-center gap-1 rounded-md bg-rose-50 px-2 py-1 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50 transition-colors cursor-pointer"
+                    >
+                      <UserMinus className="h-3 w-3" />
+                      Remove
+                    </button>
                   </div>
                 )}
               </div>
@@ -768,6 +742,30 @@ export function HouseholdView({
           </div>
         )}
       </section>
+      <Dialog
+        open={confirmRemoveId !== null}
+        dismissible={busyMemberId === null}
+        onOpenChange={(next) => {
+          if (!next && busyMemberId === null) setConfirmRemoveId(null);
+        }}
+        title="Remove from house?"
+        description="They lose access right away (useful if their phone was stolen) and can rejoin later with an invite code."
+        actions={
+          <>
+            <Button size="lg" disabled={busyMemberId !== null} onClick={() => setConfirmRemoveId(null)}>
+              Cancel
+            </Button>
+            <Button
+              size="lg"
+              destructive
+              disabled={busyMemberId !== null}
+              onClick={() => confirmRemoveId && void handleRemove(confirmRemoveId)}
+            >
+              {busyMemberId !== null ? "Removing..." : "Confirm"}
+            </Button>
+          </>
+        }
+      />
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 
 export const APP_VERSION =
-  (import.meta.env.VITE_APP_VERSION as string | undefined) || "1.5.3";
+  (import.meta.env.VITE_APP_VERSION as string | undefined) || "1.5.4";
 export const RELEASES_API_URL =
   "https://api.github.com/repos/realmadede/Keeper/releases/latest";
 export const ANDROID_APK_URL =

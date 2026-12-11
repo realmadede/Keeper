@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { Button, Dialog, Input } from "glisse";
 import {
   AlertCircle,
   AlertTriangle,
@@ -1655,120 +1656,122 @@ export function AccountView({
 
             {/* Leave House */}
             <div className="px-4 py-3.5">
-              {confirmLeaveHouse ? (
-                <div className="rounded-xl border border-amber-700/20 bg-amber-50/70 p-3 space-y-2.5">
-                  <p className="text-xs font-medium text-amber-900">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-medium text-[#1C1C1E]">
+                    {isDemoMode ? "Reset demo household" : "Leave house"}
+                  </div>
+                  <div className="text-xs text-[#52525B]">
                     {isDemoMode
-                      ? "Reset demo household data back to the default sample?"
-                      : `Leave ${householdName ?? "this household"}? You will need an invite code to rejoin.`}
-                  </p>
-                  <div className="flex items-center justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setConfirmLeaveHouse(false)}
-                      className="h-8 rounded-xl border border-stone-900/10 bg-white px-3 text-xs font-medium text-[#52525B] cursor-pointer"
-                    >
+                      ? "Restore the sample roommates and entries"
+                      : "Remove yourself from this shared house"}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setConfirmLeaveHouse(true)}
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-rose-700/20 bg-rose-50/60 px-3 text-xs font-medium text-rose-700 hover:bg-rose-100/70 cursor-pointer"
+                >
+                  <DoorOpen className="h-3.5 w-3.5" />
+                  {isDemoMode ? "Reset" : "Leave"}
+                </button>
+              </div>
+              <Dialog
+                open={confirmLeaveHouse}
+                dismissible={!leavingHouse}
+                onOpenChange={(next) => {
+                  if (!next && !leavingHouse) setConfirmLeaveHouse(false);
+                }}
+                title={isDemoMode ? "Reset demo household?" : `Leave ${householdName ?? "this household"}?`}
+                description={
+                  isDemoMode
+                    ? "This restores the default sample roommates and entries."
+                    : "You will need an invite code to rejoin."
+                }
+                actions={
+                  <>
+                    <Button size="lg" disabled={leavingHouse} onClick={() => setConfirmLeaveHouse(false)}>
                       Cancel
-                    </button>
-                    <button
-                      type="button"
+                    </Button>
+                    <Button
+                      size="lg"
+                      destructive
                       disabled={leavingHouse}
                       onClick={() => void handleLeaveHousehold()}
-                      className="h-8 rounded-xl bg-rose-700 px-3 text-xs font-medium text-white hover:bg-rose-800 disabled:opacity-50 cursor-pointer"
                     >
-                      {leavingHouse
-                        ? "Leaving..."
-                        : isDemoMode
-                          ? "Confirm reset"
-                          : "Confirm leave"}
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="text-sm font-medium text-[#1C1C1E]">
-                      {isDemoMode ? "Reset demo household" : "Leave house"}
-                    </div>
-                    <div className="text-xs text-[#52525B]">
-                      {isDemoMode
-                        ? "Restore the sample roommates and entries"
-                        : "Remove yourself from this shared house"}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmLeaveHouse(true)}
-                    className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-rose-700/20 bg-rose-50/60 px-3 text-xs font-medium text-rose-700 hover:bg-rose-100/70 cursor-pointer"
-                  >
-                    <DoorOpen className="h-3.5 w-3.5" />
-                    {isDemoMode ? "Reset" : "Leave"}
-                  </button>
-                </div>
-              )}
+                      {leavingHouse ? "Leaving..." : isDemoMode ? "Confirm reset" : "Confirm leave"}
+                    </Button>
+                  </>
+                }
+              />
             </div>
 
             {/* Delete Account */}
             {!isDemoMode && (
               <div className="px-4 py-3.5">
-                {confirmDeleteAccount ? (
-                  <div className="rounded-xl border border-rose-700/20 bg-rose-50/70 p-3 space-y-2.5">
-                    <p className="text-xs font-medium text-rose-800">
-                      Permanently delete your Keeper account? This cannot be undone. Type{" "}
-                      <span className="font-mono font-semibold">DELETE</span> to confirm.
-                    </p>
-                    <input
-                      type="text"
-                      value={deleteConfirmText}
-                      onChange={(e) => setDeleteConfirmText(e.target.value)}
-                      placeholder="Type DELETE"
-                      autoCapitalize="characters"
-                      className="w-full h-10 rounded-xl border border-rose-700/25 bg-white px-3 text-xs text-[#1C1C1E] placeholder:text-[#8E8E93] focus:outline-none focus:ring-2 focus:ring-rose-700/25"
-                    />
-                    <div className="flex items-center justify-end gap-2">
-                      <button
-                        type="button"
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium text-rose-700">Delete my account</div>
+                    <div className="text-xs text-[#52525B]">
+                      Permanently remove your account and profile
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmDeleteAccount(true);
+                      setDeleteConfirmText("");
+                    }}
+                    className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-rose-700/20 bg-rose-50/60 px-3 text-xs font-medium text-rose-700 hover:bg-rose-100/70 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete
+                  </button>
+                </div>
+                <Dialog
+                  open={confirmDeleteAccount}
+                  dismissible={!deletingAccount}
+                  onOpenChange={(next) => {
+                    if (!next && !deletingAccount) {
+                      setConfirmDeleteAccount(false);
+                      setDeleteConfirmText("");
+                    }
+                  }}
+                  title="Delete your Keeper account?"
+                  description="This permanently deletes your account and cannot be undone. Type DELETE to confirm."
+                  actions={
+                    <>
+                      <Button
+                        size="lg"
+                        disabled={deletingAccount}
                         onClick={() => {
                           setConfirmDeleteAccount(false);
                           setDeleteConfirmText("");
                         }}
-                        className="h-8 rounded-xl border border-stone-900/10 bg-white px-3 text-xs font-medium text-[#52525B] cursor-pointer"
                       >
                         Cancel
-                      </button>
-                      <button
-                        type="button"
+                      </Button>
+                      <Button
+                        size="lg"
+                        destructive
                         disabled={
                           deletingAccount || deleteConfirmText.trim().toUpperCase() !== "DELETE"
                         }
                         onClick={() => void handleDeleteAccount()}
-                        className="h-8 rounded-xl bg-rose-700 px-3 text-xs font-medium text-white hover:bg-rose-800 disabled:opacity-40 cursor-pointer"
                       >
                         {deletingAccount ? "Deleting..." : "Delete account"}
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-sm font-medium text-rose-700">Delete my account</div>
-                      <div className="text-xs text-[#52525B]">
-                        Permanently remove your account and profile
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setConfirmDeleteAccount(true);
-                        setDeleteConfirmText("");
-                      }}
-                      className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-rose-700/20 bg-rose-50/60 px-3 text-xs font-medium text-rose-700 hover:bg-rose-100/70 cursor-pointer"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      Delete
-                    </button>
-                  </div>
-                )}
+                      </Button>
+                    </>
+                  }
+                >
+                  <Input
+                    size="lg"
+                    value={deleteConfirmText}
+                    onValueChange={setDeleteConfirmText}
+                    placeholder="Type DELETE"
+                    autoCapitalize="characters"
+                  />
+                </Dialog>
               </div>
             )}
           </div>

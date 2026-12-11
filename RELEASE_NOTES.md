@@ -1,2 +1,1 @@
-- Buttons across the app now use Liquid Glass.
-- The Ledger search field now uses a Liquid Glass search bar.
+- Delete confirmations now use Liquid Glass dialogs for entries, needs, bills, removing roommates, leaving the house and deleting your account.
