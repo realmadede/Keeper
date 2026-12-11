@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
-import { X } from "lucide-react";
+import { Modal } from "glisse";
 import { SoftButton } from "./LightControls";
 
 export type LegalDocType = "terms" | "privacy";
@@ -25,32 +25,14 @@ export function LegalModal({ doc, onClose }: LegalModalProps) {
   const isTerms = doc === "terms";
 
   return createPortal(
-    <div
-      className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-stone-900/40 p-3 sm:p-4"
-      onClick={onClose}
+    <Modal
+      open
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+      title={isTerms ? "Terms of Service" : "Privacy Policy"}
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="keeper-glass w-full max-w-[440px] max-h-[85dvh] flex flex-col rounded-[28px] p-5 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mb-3 flex items-center justify-between gap-2 shrink-0">
-          <div>
-            <h2 className="text-base font-semibold text-[#1C1C1E]">
-              {isTerms ? "Terms of Service" : "Privacy Policy"}
-            </h2>
-            <p className="text-[11px] text-[#8E8E93]">Keeper · Updated November 2026</p>
-          </div>
-          <button
-            type="button"
-            aria-label="Close"
-            onClick={onClose}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-stone-900/10 bg-white text-[#52525B] hover:bg-stone-50 hover:text-[#1C1C1E] transition-colors cursor-pointer"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+        <p className="mb-3 text-[11px] text-[#8E8E93]">Keeper · Updated November 2026</p>
 
         <div className="overflow-y-auto no-scrollbar space-y-3.5 pr-1 text-xs leading-relaxed text-[#52525B]">
           {isTerms ? (
@@ -164,8 +146,7 @@ export function LegalModal({ doc, onClose }: LegalModalProps) {
             Got it
           </SoftButton>
         </div>
-      </div>
-    </div>,
+    </Modal>,
     document.body,
   );
 }

@@ -1,3 +1,4 @@
+import { Modal } from "glisse";
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import {
   AlertTriangle,
@@ -7,7 +8,6 @@ import {
   Image as ImageIcon,
   ShieldAlert,
   ShieldCheck,
-  X,
 } from "lucide-react";
 import { formatTZS } from "../lib/format";
 import { sanitizeStatementCode } from "../lib/pdfStatement";
@@ -242,32 +242,17 @@ export function StatementVerifyModal({
   if (!open) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-stone-900/40 p-3 sm:p-4"
-      onClick={onClose}
+    <Modal
+      open
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+      title="Verify PDF statement"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="keeper-glass w-full max-w-[430px] max-h-[90dvh] overflow-y-auto no-scrollbar rounded-[28px] p-5 shadow-2xl space-y-4"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h2 className="text-base font-semibold text-[#1C1C1E]">Verify PDF statement</h2>
-            <p className="text-xs text-[#52525B] mt-0.5">
-              Scan the QR code or check against {householdName} records
-            </p>
-          </div>
-          <button
-            type="button"
-            aria-label="Close"
-            onClick={onClose}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-stone-900/10 bg-white text-[#52525B] hover:bg-stone-50 hover:text-[#1C1C1E] transition-colors cursor-pointer"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+      <div className="space-y-4">
+        <p className="text-xs text-[#52525B]">
+          Scan the QR code or check against {householdName} records
+        </p>
 
         {/* Fast Built-In Camera Scanner + Screenshot / Image Scanner */}
         <div className="grid grid-cols-2 gap-2">
@@ -476,6 +461,6 @@ export function StatementVerifyModal({
           </div>
         )}
       </div>
-    </div>
+    </Modal>
   );
 }

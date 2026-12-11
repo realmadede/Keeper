@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { FileText, X } from "lucide-react";
+import { Modal } from "glisse";
+import { FileText } from "lucide-react";
 import type { TransactionInput } from "../hooks/useKeeperStore";
 import { computeFrequentExpenses } from "../lib/analytics";
 import { formatTZS, getInitials, toISODate } from "../lib/format";
@@ -162,36 +163,18 @@ export function AddTransactionModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/35 p-3 sm:p-4"
-      onClick={onClose}
+    <Modal
+      open
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+      title={isEditing ? "Edit entry" : "Record entry"}
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="keeper-glass w-full max-w-[430px] max-h-[90dvh] overflow-y-auto no-scrollbar rounded-[20px] p-5 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <h3 className="text-base font-semibold text-[#1C1C1E]">
-              {isEditing ? "Edit entry" : "Record entry"}
-            </h3>
-            <p className="text-xs text-[#52525B] mt-0.5">
-              {isEditing
-                ? "Updates are marked as edited for everyone"
-                : "Syncs immediately to all household members"}
-            </p>
-          </div>
-          <button
-            type="button"
-            aria-label="Close"
-            onClick={onClose}
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-stone-900/10 bg-white text-[#52525B] hover:bg-stone-50 hover:text-[#1C1C1E] transition-colors cursor-pointer"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+        <p className="mb-4 text-xs text-[#52525B]">
+          {isEditing
+            ? "Updates are marked as edited for everyone"
+            : "Syncs immediately to all household members"}
+        </p>
 
         {/* Placed outside <form> with SoftSegmented so switching responds in 0ms */}
         <div className="mb-4">
@@ -435,7 +418,6 @@ export function AddTransactionModal({
                     : "Record expense"}
           </SoftButton>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 }

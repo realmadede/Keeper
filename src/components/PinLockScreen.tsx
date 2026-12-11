@@ -1,3 +1,4 @@
+import { Glass } from "glisse";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Delete, Fingerprint } from "lucide-react";
 import {
@@ -220,7 +221,7 @@ export function PinLockScreen({ expectedHash, onUnlock }: PinLockScreenProps) {
           }}
           className="mt-5 flex justify-center"
         >
-          <div className="keeper-glass inline-flex h-12 items-center justify-center gap-5 rounded-full px-7">
+          <Glass className="inline-flex h-12 items-center justify-center gap-5 rounded-full px-7">
             {[0, 1, 2, 3].map((idx) => {
               const filled = idx < digits.length;
               const showChar = filled && revealedIndex === idx && !error;
@@ -245,7 +246,7 @@ export function PinLockScreen({ expectedHash, onUnlock }: PinLockScreenProps) {
                 </span>
               );
             })}
-          </div>
+          </Glass>
         </div>
       </div>
 

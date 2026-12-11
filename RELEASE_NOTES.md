@@ -1,1 +1,1 @@
-- Delete confirmations now use Liquid Glass dialogs for entries, needs, bills, removing roommates, leaving the house and deleting your account.
+- Liquid Glass segmented controls, input fields, pop-up windows and top toolbar across the app.

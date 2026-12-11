@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { Button, Modal } from "glisse";
 import {
   Bell,
   CalendarClock,
@@ -7,7 +8,6 @@ import {
   Pencil,
   ReceiptText,
   ShoppingBasket,
-  X,
 } from "lucide-react";
 import type { InboxItem } from "../lib/inbox";
 
@@ -76,48 +76,25 @@ export function NotificationsInboxModal({
   if (!open) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/35 p-3 sm:p-4"
-      onClick={onClose}
+    <Modal
+      open
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+      title="Notifications"
+      action={
+        unreadCount > 0 ? (
+          <Button size="md" icon={<CheckCheck className="h-3.5 w-3.5" />} onClick={onMarkAllRead}>
+            Mark read
+          </Button>
+        ) : undefined
+      }
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Household notifications"
-        className="keeper-glass w-full max-w-[430px] max-h-[82dvh] flex flex-col overflow-hidden rounded-[20px] shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between gap-2 border-b border-stone-900/[0.06] px-4 py-3.5">
-          <div className="min-w-0">
-            <h3 className="text-base font-semibold text-[#1C1C1E]">Notifications</h3>
-            <p className="text-xs text-[#52525B]">
-              {unreadCount > 0
-                ? `${unreadCount} unread ${unreadCount === 1 ? "update" : "updates"}`
-                : "Recent household updates and bills"}
-            </p>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            {unreadCount > 0 && (
-              <button
-                type="button"
-                onClick={onMarkAllRead}
-                className="inline-flex h-8 items-center gap-1 rounded-xl border border-stone-900/10 bg-[#F6F5F2] px-2.5 text-xs font-medium text-[#1C1C1E] hover:bg-stone-200/60 transition-colors cursor-pointer"
-              >
-                <CheckCheck className="h-3.5 w-3.5" />
-                <span>Mark read</span>
-              </button>
-            )}
-            <button
-              type="button"
-              aria-label="Close notifications"
-              onClick={onClose}
-              className="flex h-8 w-8 items-center justify-center rounded-xl border border-stone-900/10 bg-white text-[#52525B] hover:bg-stone-50 hover:text-[#1C1C1E] transition-colors cursor-pointer"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
+        <p className="mb-3 text-xs text-[#52525B]">
+          {unreadCount > 0
+            ? `${unreadCount} unread ${unreadCount === 1 ? "update" : "updates"}`
+            : "Recent household updates and bills"}
+        </p>
 
         {/* Feed */}
         <div className="overflow-y-auto no-scrollbar divide-y divide-stone-900/[0.06]">
@@ -165,7 +142,6 @@ export function NotificationsInboxModal({
             ))
           )}
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }
