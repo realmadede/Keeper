@@ -1,3 +1,2 @@
-- Cleaner House cash / Own pocket switcher when logging an expense.
-- Own-pocket purchases now save as one single entry with an Own pocket badge so editing or deleting never breaks Cash on hand.
-- Clear live preview showing whose weekly share is credited before you save.
+- Liquid Glass (Glisse) is back on the bottom navigation dock.
+- The period picker (this week, last week, this month…) now opens as a Liquid Glass menu.

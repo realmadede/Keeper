@@ -3,7 +3,9 @@ import {
   AlertTriangle,
   Award,
   Bell,
+  Calendar,
   CalendarClock,
+  Check,
   CheckCircle2,
   ChevronLeft,
   Copy,
@@ -12,6 +14,7 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
+import { Menu, type MenuEntry } from "glisse";
 import { App as CapApp } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
 import { Capacitor } from "@capacitor/core";
@@ -27,7 +30,6 @@ import { KpiCards } from "./components/KpiCards";
 import { SoftButton } from "./components/LightControls";
 import { LoadingSkeleton } from "./components/LoadingSkeleton";
 import { MonthlyRecapCard } from "./components/MonthlyRecapCard";
-import { PeriodMenu, type PeriodMenuOption } from "./components/PeriodMenu";
 import {
   getPinLockDelaySeconds,
   getStoredPinHash,
@@ -1163,22 +1165,26 @@ export function App() {
     );
   }
 
-  const periodOption = (key: PeriodKey, dividerBefore = false): PeriodMenuOption => {
+  const periodOption = (key: PeriodKey): MenuEntry => {
     const win = getPeriodWindow(key, new Date(), weekStartInfo.startDay);
     return {
-      key,
       label: win.label,
-      selected: key === periodKey,
-      dividerBefore,
+      icon:
+        key === periodKey ? (
+          <Check className="h-3.5 w-3.5" />
+        ) : (
+          <Calendar className="h-3.5 w-3.5" />
+        ),
       onSelect: () => setPeriodKey(key),
     };
   };
 
-  const periodMenuItems: PeriodMenuOption[] = [
+  const periodMenuItems: MenuEntry[] = [
     periodOption("this_week"),
     periodOption("last_week"),
     periodOption("two_weeks_ago"),
-    periodOption("this_month", true),
+    "separator",
+    periodOption("this_month"),
     periodOption("last_month"),
   ];
 
@@ -1247,7 +1253,12 @@ export function App() {
             <span className="keeper-glass max-w-[96px] truncate rounded-xl px-2.5 py-1 text-xs font-medium text-[#1C1C1E]">
               {periodWindow.label}
             </span>
-            <PeriodMenu items={periodMenuItems} />
+            <Menu
+              aria-label="Select period"
+              align="end"
+              icon={<Calendar className="h-4 w-4 text-[#1C1C1E]" />}
+              items={periodMenuItems}
+            />
           </div>
         </header>
 
