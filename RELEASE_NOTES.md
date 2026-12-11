@@ -1,1 +1,1 @@
-- Liquid Glass segmented controls, input fields, pop-up windows and top toolbar across the app.
+- Refined Liquid Glass theming across buttons, inputs, segmented controls, dialogs, and modals to match Keeper's warm-stone, obsidian, and brass palette.

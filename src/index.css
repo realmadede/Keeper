@@ -63,12 +63,41 @@
   --text-2xl: 1.65rem;
 }
 
-/* Custom Glisse theme accents tailored to Keeper's warm-stone & obsidian palette */
+/* Custom Glisse theme tokens tailored to Keeper's warm-stone, obsidian & brass palette */
 :root[data-theme="light"] {
+  --lg-foreground: #1c1c1e;
+  --lg-muted: #52525b;
   --lg-fill: #1c1c1e;
-  --lg-glass: rgba(255, 255, 255, 0.78);
-  --lg-edge: rgba(28, 28, 30, 0.08);
-  --lg-drop: rgba(28, 28, 30, 0.05);
+  --lg-destructive: #be123c;
+  --lg-on: #15803d;
+  --lg-ring: rgba(198, 168, 124, 0.55);
+
+  --lg-glass: rgba(255, 255, 255, 0.8);
+  --lg-glass-active: rgba(239, 236, 230, 0.9);
+  --lg-edge: rgba(28, 28, 30, 0.09);
+  --lg-drop: rgba(28, 28, 30, 0.06);
+  --lg-rim-shine: 0.22;
+
+  --lg-field-glass: rgba(255, 255, 255, 0.8);
+  --lg-field-glass-active: rgba(246, 245, 242, 0.94);
+  --lg-field-outline: rgba(28, 28, 30, 0.09);
+  --lg-field-shade: rgba(28, 28, 30, 0.05);
+  --lg-placeholder: rgba(82, 82, 91, 0.7);
+  --lg-input-clear: rgba(82, 82, 91, 0.65);
+
+  --lg-surface: rgba(255, 255, 255, 0.9);
+  --lg-surface-edge: rgba(28, 28, 30, 0.09);
+  --lg-shadow: rgba(28, 28, 30, 0.14);
+  --lg-highlight: rgba(28, 28, 30, 0.07);
+  --lg-hover: rgba(28, 28, 30, 0.045);
+  --lg-separator: rgba(28, 28, 30, 0.09);
+
+  --lg-segment-track: rgba(28, 28, 30, 0.07);
+  --lg-segment-thumb: #ffffff;
+  --lg-segment-label: #1c1c1e;
+
+  --lg-dialog-action: rgba(28, 28, 30, 0.07);
+  --lg-dialog-action-active: rgba(28, 28, 30, 0.13);
 }
 
 .keeper-pin-screen {
