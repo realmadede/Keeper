@@ -35,6 +35,8 @@ import type {
 } from "../types";
 import { SoftButton, SoftInput, SoftSegmented } from "./LightControls";
 
+const KEEPER_WEB_ORIGIN = "https://keeper-olive.vercel.app";
+
 interface HouseholdViewProps {
   household: Household;
   profile: Profile;
@@ -162,7 +164,7 @@ export function HouseholdView({
     }
   };
 
-  const inviteUrl = `${typeof window !== "undefined" ? window.location.origin : "https://keeper.vercel.app"}/?join=${encodeURIComponent(household.invite_code)}`;
+  const inviteUrl = `${KEEPER_WEB_ORIGIN}/?join=${encodeURIComponent(household.invite_code)}`;
   const qrMatrix = useMemo(
     () => (showQr ? generateQrMatrix(inviteUrl) : null),
     [inviteUrl, showQr],
@@ -195,7 +197,7 @@ export function HouseholdView({
   };
 
   const copyInviteLink = async () => {
-    const inviteUrl = `${window.location.origin}/?join=${encodeURIComponent(household.invite_code)}`;
+    const inviteUrl = `${KEEPER_WEB_ORIGIN}/?join=${encodeURIComponent(household.invite_code)}`;
     try {
       await navigator.clipboard.writeText(inviteUrl);
       setCopiedLink(true);
