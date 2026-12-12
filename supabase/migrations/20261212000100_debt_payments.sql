@@ -18,6 +18,9 @@ create index if not exists idx_debt_payments_household_created
 
 alter table public.debt_payments enable row level security;
 
+revoke update on public.debt_payments from authenticated;
+grant update (settled_at) on public.debt_payments to authenticated;
+
 drop policy if exists "Members can view household debt payments" on public.debt_payments;
 create policy "Members can view household debt payments"
   on public.debt_payments
@@ -45,11 +48,11 @@ create policy "Creditor can mark debt payments settled"
   to authenticated
   using (
     public.is_household_member(household_id)
-    and (to_user_id = (select auth.uid()) or from_user_id = (select auth.uid()))
+    and to_user_id = (select auth.uid())
   )
   with check (
     public.is_household_member(household_id)
-    and (to_user_id = (select auth.uid()) or from_user_id = (select auth.uid()))
+    and to_user_id = (select auth.uid())
   );
 
 do $$
@@ -58,3 +61,23 @@ begin
 exception when duplicate_object then
   null;
 end $$;
+
+insert into public.app_config (
+  id,
+  min_app_version,
+  update_message,
+  download_url,
+  updated_at
+)
+values (
+  1,
+  '1.5.7',
+  'Keeper 1.5.7 adds partial debt payments. Update to continue using Keeper.',
+  'https://github.com/realmadede/Keeper/releases/latest/download/Keeper.apk',
+  now()
+)
+on conflict (id) do update
+set min_app_version = excluded.min_app_version,
+    update_message = excluded.update_message,
+    download_url = excluded.download_url,
+    updated_at = excluded.updated_at;
