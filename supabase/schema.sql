@@ -1466,8 +1466,8 @@ insert into public.app_config (
 )
 values (
   1,
-  '1.5.7',
-  'Keeper 1.5.7 adds partial debt payments. Update to continue using Keeper.',
+  '1.5.8',
+  'Keeper 1.5.8 adds item-level partial debt payments. Update to continue using Keeper.',
   'https://github.com/realmadede/Keeper/releases/latest/download/Keeper.apk',
   now()
 )

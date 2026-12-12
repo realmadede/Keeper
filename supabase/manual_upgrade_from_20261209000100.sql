@@ -1,6 +1,6 @@
 -- Manual Supabase SQL Editor bundle.
 -- Target baseline: migrations through 20261209000100.
--- Includes funding_source, debt payments + app_config 1.5.7, secure records, and item-level payment attribution.
+-- Includes funding_source, debt payments + app_config 1.5.8, secure records, and item-level payment attribution.
 -- Do not add this file to the Supabase CLI migration history; the source migrations remain in supabase/migrations/.
 begin;
 
@@ -88,8 +88,8 @@ insert into public.app_config (
 )
 values (
   1,
-  '1.5.7',
-  'Keeper 1.5.7 adds partial debt payments. Update to continue using Keeper.',
+  '1.5.8',
+  'Keeper 1.5.8 adds item-level partial debt payments. Update to continue using Keeper.',
   'https://github.com/realmadede/Keeper/releases/latest/download/Keeper.apk',
   now()
 )
