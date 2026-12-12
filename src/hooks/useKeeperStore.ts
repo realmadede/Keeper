@@ -191,7 +191,12 @@ export interface KeeperStore {
   createStatementVerification: (
     exportedTransactions: Transaction[],
     filterLabel: string,
-  ) => Promise<{ verified: boolean; code: string | null; contentHash: string }>;
+  ) => Promise<{
+    verified: boolean;
+    code: string | null;
+    contentHash: string;
+    filterLabel: string;
+  }>;
   verifyStatementCode: (code: string) => Promise<{
     found: boolean;
     record: StatementVerificationRecord | null;
@@ -3230,39 +3235,44 @@ export function useKeeperStore(): KeeperStore {
     async (
       exportedTransactions: Transaction[],
       filterLabel: string,
-    ): Promise<{ verified: boolean; code: string | null; contentHash: string }> => {
+    ): Promise<{
+      verified: boolean;
+      code: string | null;
+      contentHash: string;
+      filterLabel: string;
+    }> => {
       const householdId = household?.id ?? "demo";
       const contentHash = await computeStatementDigest(householdId, exportedTransactions);
       const isOfflineNow = typeof navigator !== "undefined" && navigator.onLine === false;
       if (isDemoMode || !supabase || !household || !profile || isOfflineNow) {
-        return { verified: false, code: null, contentHash };
+        return { verified: false, code: null, contentHash, filterLabel };
       }
 
-      let totalContributed = 0;
-      let totalSpent = 0;
-      for (const tx of exportedTransactions) {
-        if (tx.type === "contribution") totalContributed += Math.round(tx.amount);
-        else totalSpent += Math.round(tx.amount);
-      }
       const code = generateStatementCode();
-      const { error: err } = await supabase.from("statement_verifications").insert({
-        code,
-        household_id: household.id,
-        generated_by: profile.id,
-        generated_by_name: profile.full_name,
-        filter_label: filterLabel.slice(0, 120),
-        entry_count: exportedTransactions.length,
-        total_contributed: totalContributed,
-        total_spent: totalSpent,
-        net_balance: totalContributed - totalSpent,
-        content_hash: contentHash,
-        transaction_ids: exportedTransactions.map((t) => t.id),
+      const { data, error: err } = await supabase.rpc("create_statement_verification", {
+        p_household_id: household.id,
+        p_code: code,
+        p_transaction_ids: exportedTransactions.map((t) => t.id),
       });
 
-      if (err) {
-        return { verified: false, code: null, contentHash };
+      const savedVerification =
+        data && typeof data === "object" && !Array.isArray(data)
+          ? (data as { code?: unknown; content_hash?: unknown; filter_label?: unknown })
+          : null;
+      if (
+        err ||
+        typeof savedVerification?.code !== "string" ||
+        typeof savedVerification.content_hash !== "string" ||
+        typeof savedVerification.filter_label !== "string"
+      ) {
+        return { verified: false, code: null, contentHash, filterLabel };
       }
-      return { verified: true, code, contentHash };
+      return {
+        verified: true,
+        code: savedVerification.code,
+        contentHash: savedVerification.content_hash,
+        filterLabel: savedVerification.filter_label,
+      };
     },
     [household, isDemoMode, profile],
   );
@@ -3331,17 +3341,47 @@ export function useKeeperStore(): KeeperStore {
         created_at: String(data.created_at ?? ""),
       };
 
-      const idSet = new Set(record.transaction_ids);
-      const liveSubset = transactions.filter((t) => idSet.has(t.id));
-      const liveHash =
-        liveSubset.length === record.transaction_ids.length
-          ? await computeStatementDigest(household.id, liveSubset)
-          : "";
-      const liveMatches = liveHash === record.content_hash;
+      const { data: verificationStatus, error: verificationErr } = await supabase.rpc(
+        "verify_statement_verification",
+        { p_household_id: household.id, p_code: code },
+      );
+      if (verificationErr) {
+        return {
+          found: false,
+          record: null,
+          liveMatches: false,
+          reason: "Could not securely verify this statement. Please try again later.",
+        };
+      }
+      if (verificationStatus === "untrusted") {
+        return {
+          found: false,
+          record: null,
+          liveMatches: false,
+          reason:
+            "This statement was issued before secure verification was enabled. Ask the sender to generate a new statement.",
+        };
+      }
+      if (verificationStatus === "not_found") {
+        return {
+          found: false,
+          record: null,
+          liveMatches: false,
+          reason: "This statement is no longer available in the household records.",
+        };
+      }
+      if (verificationStatus !== "matches" && verificationStatus !== "changed") {
+        return {
+          found: false,
+          record: null,
+          liveMatches: false,
+          reason: "The verification service returned an unexpected result.",
+        };
+      }
 
-      return { found: true, record, liveMatches };
+      return { found: true, record, liveMatches: verificationStatus === "matches" };
     },
-    [household, isDemoMode, transactions],
+    [household, isDemoMode],
   );
 
   const leaveHousehold = useCallback(async () => {

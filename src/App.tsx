@@ -232,7 +232,7 @@ export function App() {
         const bytes = buildLedgerPdfBytes({
           householdName: store.household.name,
           preparedBy: store.profile.full_name,
-          filterLabel,
+          filterLabel: verification.filterLabel,
           generatedAt: now,
           transactions: exportedTransactions,
           verificationCode: verification.code,
@@ -247,7 +247,7 @@ export function App() {
         if (verification.verified) {
           showToast("Verified PDF statement downloaded");
         } else {
-          showToast("Offline PDF draft exported (connect online for QR verification)");
+          showToast("Unverified PDF draft exported (online verification unavailable)");
         }
       } catch {
         showToast("Could not export PDF statement");
