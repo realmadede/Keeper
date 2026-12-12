@@ -1,5 +1,5 @@
+import { Modal } from "glisse";
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { Button, Glass } from "glisse";
 import {
   AlertTriangle,
   Camera,
@@ -8,7 +8,6 @@ import {
   Image as ImageIcon,
   ShieldAlert,
   ShieldCheck,
-  X,
 } from "lucide-react";
 import { formatTZS } from "../lib/format";
 import { sanitizeStatementCode } from "../lib/pdfStatement";
@@ -159,12 +158,13 @@ export function StatementVerifyModal({
       return;
     }
 
+    // Web browser live rear-camera scanner with Torch support
     if (webCameraActive) {
       stopWebCamera();
       return;
     }
     if (!navigator.mediaDevices?.getUserMedia) {
-      setLocalError("Camera is not available here. Use Scan image or paste the code.");
+      setLocalError("Camera is not available here. Use Scan screenshot or paste the code.");
       return;
     }
     setWebCameraActive(true);
@@ -206,7 +206,7 @@ export function StatementVerifyModal({
       scanTimerRef.current = window.setTimeout(() => void tick(), 220);
     } catch {
       stopWebCamera();
-      setLocalError("Could not open camera. Allow camera permission or use Scan image.");
+      setLocalError("Could not open camera. Allow camera permission or use Scan screenshot.");
     }
   };
 
@@ -242,32 +242,19 @@ export function StatementVerifyModal({
   if (!open) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-stone-900/40 p-3 sm:p-4"
-      onClick={onClose}
+    <Modal
+      open
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+      title="Verify PDF statement"
     >
-      <Glass
-        role="dialog"
-        aria-modal="true"
-        className="w-full max-w-[430px] max-h-[90dvh] overflow-y-auto no-scrollbar rounded-[28px] p-5 shadow-2xl space-y-4"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h2 className="text-base font-semibold text-[#1C1C1E]">Verify PDF statement</h2>
-            <p className="text-xs text-[#52525B] mt-0.5">
-              Scan the QR code or check against {householdName} records
-            </p>
-          </div>
-          <Button
-            type="button"
-            aria-label="Close"
-            onClick={onClose}
-            icon={<X className="h-4 w-4 text-[#52525B]" />}
-            className="!h-9 !w-9 shrink-0"
-          />
-        </div>
+      <div className="space-y-4">
+        <p className="text-xs text-[#52525B]">
+          Scan the QR code or check against {householdName} records
+        </p>
 
+        {/* Fast Built-In Camera Scanner + Screenshot / Image Scanner */}
         <div className="grid grid-cols-2 gap-2">
           <SoftButton
             variant="filled"
@@ -300,6 +287,7 @@ export function StatementVerifyModal({
           />
         </div>
 
+        {/* Web live camera viewfinder (used on web browsers; Android uses native Google ML Kit) */}
         {webCameraActive && (
           <div className="relative overflow-hidden rounded-2xl border border-stone-900/15 bg-black">
             <video
@@ -472,7 +460,7 @@ export function StatementVerifyModal({
             </div>
           </div>
         )}
-      </Glass>
-    </div>
+      </div>
+    </Modal>
   );
 }

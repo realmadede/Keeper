@@ -167,6 +167,18 @@ export interface BillPaymentRecord {
   created_at: string;
 }
 
+export interface DebtPayment {
+  id: string;
+  household_id: string;
+  from_user_id: string;
+  to_user_id: string;
+  amount: number;
+  note?: string | null;
+  recorded_by: string;
+  settled_at?: string | null;
+  created_at: string;
+}
+
 export type ActiveTab = "overview" | "ledger" | "budget" | "household" | "account";
 export type BudgetSubTab = "pool" | "bills" | "needs";
 export type PeriodKey = "this_week" | "last_week" | "two_weeks_ago" | "this_month" | "last_month";

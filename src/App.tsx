@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type TouchEvent } from "react";
-import { Glass, Menu, type MenuEntry } from "glisse";
+import { Glass, Menu, Toolbar, type MenuEntry } from "glisse";
 import {
   AlertTriangle,
   Award,
@@ -857,45 +857,53 @@ export function App() {
           </div>
 
           {/* Notifications Inbox + Manual Sync + Weekly/Monthly Period Switcher */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              aria-label={
-                inbox.unreadCount > 0
-                  ? `Notifications (${inbox.unreadCount} unread)`
-                  : "Notifications"
-              }
-              onClick={() => setInboxOpen(true)}
-              className="relative flex h-8 w-8 items-center justify-center rounded-xl border border-stone-900/[0.08] bg-white text-[#52525B] hover:bg-stone-50 hover:text-[#1C1C1E] transition-colors cursor-pointer"
-            >
-              <Bell className="h-3.5 w-3.5" />
-              {inbox.unreadCount > 0 && (
-                <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#1C1C1E] px-1 text-[10px] font-semibold text-white tabular-nums">
-                  {inbox.unreadCount > 9 ? "9+" : inbox.unreadCount}
-                </span>
-              )}
-            </button>
-            {!store.isDemoMode && (
-              <button
-                type="button"
-                aria-label="Sync household now"
-                disabled={store.refreshing}
-                onClick={() => void handleManualSync()}
-                className="flex h-8 w-8 items-center justify-center rounded-xl border border-stone-900/[0.08] bg-white text-[#52525B] hover:bg-stone-50 hover:text-[#1C1C1E] disabled:opacity-50 transition-colors cursor-pointer"
-              >
-                <RotateCw className={`h-3.5 w-3.5 ${store.refreshing ? "animate-spin" : ""}`} />
-              </button>
-            )}
-            <span className="max-w-[96px] truncate rounded-xl border border-stone-900/[0.08] bg-white px-2.5 py-1 text-xs font-medium text-[#1C1C1E]">
-              {periodWindow.label}
-            </span>
-            <Menu
-              aria-label="Select period"
-              align="end"
-              icon={<Calendar className="h-4 w-4 text-[#1C1C1E]" />}
-              items={periodMenuItems}
-            />
-          </div>
+          <Toolbar
+            className="shrink-0"
+            items={[
+              [
+                {
+                  label:
+                    inbox.unreadCount > 0
+                      ? `Notifications (${inbox.unreadCount} unread)`
+                      : "Notifications",
+                  icon: (
+                    <span className="relative flex">
+                      <Bell className="h-3.5 w-3.5" />
+                      {inbox.unreadCount > 0 && (
+                        <span className="pointer-events-none absolute -top-2 -right-2 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#1C1C1E] px-1 text-[10px] font-semibold text-white tabular-nums">
+                          {inbox.unreadCount > 9 ? "9+" : inbox.unreadCount}
+                        </span>
+                      )}
+                    </span>
+                  ),
+                  onSelect: () => setInboxOpen(true),
+                },
+                ...(!store.isDemoMode
+                  ? [
+                      {
+                        label: "Sync household now",
+                        icon: (
+                          <RotateCw
+                            className={`h-3.5 w-3.5 ${store.refreshing ? "animate-spin" : ""}`}
+                          />
+                        ),
+                        disabled: store.refreshing,
+                        onSelect: () => void handleManualSync(),
+                      },
+                    ]
+                  : []),
+              ],
+              <Glass className="max-w-[96px] truncate rounded-xl px-2.5 py-1 text-xs font-medium text-[#1C1C1E]">
+                {periodWindow.label}
+              </Glass>,
+              <Menu
+                aria-label="Select period"
+                align="end"
+                icon={<Calendar className="h-4 w-4 text-[#1C1C1E]" />}
+                items={periodMenuItems}
+              />,
+            ]}
+          />
         </header>
 
         {isOffline && (
@@ -1283,6 +1291,7 @@ export function App() {
                   transactions={store.transactions}
                   bills={store.bills}
                   needs={store.needs}
+                  debtPayments={store.debtPayments}
                   activityLogs={store.activityLogs}
                   isDemoMode={store.isDemoMode}
                   realtimeConnected={store.realtimeConnected}
@@ -1290,9 +1299,13 @@ export function App() {
                   onPromoteMember={store.promoteMember}
                   onRemoveMember={store.removeMember}
                   onRegenerateInviteCode={store.regenerateInviteCode}
-                  onSettlePairwiseDebts={async (fromId, toId, billIds, needIds) => {
-                    await store.settlePairwiseDebts(fromId, toId, billIds, needIds);
-                    showToast("Settled all pending items");
+                  onRecordDebtPayment={async (input) => {
+                    const res = await store.recordDebtPayment(input);
+                    showToast(
+                      res.fullySettled
+                        ? "Balance settled in full"
+                        : `Confirmed ${formatTZS(input.amount)} · ${formatTZS(res.remainingAfter)} left`,
+                    );
                   }}
                 />
               </div>

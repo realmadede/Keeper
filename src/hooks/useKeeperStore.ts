@@ -51,6 +51,7 @@ import {
 import { isSupabaseConfigured, supabase } from "../lib/supabase";
 import type {
   BillPaymentRecord,
+  DebtPayment,
   ExpenseCategoryId,
   Household,
   HouseholdActivityLog,
@@ -101,6 +102,7 @@ export interface KeeperStore {
   needs: HouseholdNeed[];
   bills: RecurringBill[];
   billPayments: BillPaymentRecord[];
+  debtPayments: DebtPayment[];
   activityLogs: HouseholdActivityLog[];
   enterDemoMode: () => void;
   signIn: (email: string, password: string) => Promise<void>;
@@ -165,6 +167,15 @@ export interface KeeperStore {
     billIds: string[],
     needIds: string[],
   ) => Promise<void>;
+  recordDebtPayment: (input: {
+    fromUserId: string;
+    toUserId: string;
+    amount: number;
+    remainingBefore: number;
+    billIds: string[];
+    needIds: string[];
+    note?: string;
+  }) => Promise<{ fullySettled: boolean; remainingAfter: number }>;
   deleteBill: (id: string) => Promise<void>;
   updateBudget: (weeklyBudget: number, memberShare: number) => Promise<void>;
   updateOverspendPlan: (plan: OverspendRecoveryPlan | null) => Promise<void>;
@@ -197,8 +208,10 @@ export interface KeeperStore {
 
 const DEMO_STORAGE_KEY = "keeper_demo_state_v1";
 
-function loadDemoState() {
-  const fresh = createDemoSeed();
+type DemoState = ReturnType<typeof createDemoSeed> & { debtPayments: DebtPayment[] };
+
+function loadDemoState(): DemoState {
+  const fresh: DemoState = { ...createDemoSeed(), debtPayments: [] };
   try {
     const raw = localStorage.getItem(DEMO_STORAGE_KEY);
     if (raw) {
@@ -209,7 +222,8 @@ function loadDemoState() {
           ...parsed,
           needs: Array.isArray(parsed.needs) ? parsed.needs : fresh.needs,
           bills: Array.isArray(parsed.bills) ? parsed.bills : fresh.bills,
-        } as ReturnType<typeof createDemoSeed>;
+          debtPayments: Array.isArray(parsed.debtPayments) ? parsed.debtPayments : [],
+        } as DemoState;
       }
     }
   } catch {
@@ -333,6 +347,9 @@ export function useKeeperStore(): KeeperStore {
   const [billPayments, setBillPayments] = useState<BillPaymentRecord[]>(
     () => bootSnap?.billPayments ?? [],
   );
+  const [debtPayments, setDebtPayments] = useState<DebtPayment[]>(
+    () => bootSnap?.debtPayments ?? [],
+  );
   const [activityLogs, setActivityLogs] = useState<HouseholdActivityLog[]>(
     () => bootSnap?.activityLogs ?? [],
   );
@@ -439,6 +456,9 @@ export function useKeeperStore(): KeeperStore {
           setNeeds(cached.needs);
           setBills(cached.bills);
           setBillPayments(cached.billPayments);
+          if (Array.isArray(cached.debtPayments)) {
+            setDebtPayments(cached.debtPayments);
+          }
           if (Array.isArray(cached.activityLogs)) {
             setActivityLogs(cached.activityLogs);
           }
@@ -502,12 +522,13 @@ export function useKeeperStore(): KeeperStore {
           setNeeds([]);
           setBills([]);
           setBillPayments([]);
+          setDebtPayments([]);
           setActivityLogs([]);
           return;
         }
 
         // Roundtrip 2 (parallelized): all household tables at once (2 RTTs total instead of 4)
-        const [householdRes, membersRes, txRes, needsRes, billsRes, bpRes, actRes] =
+        const [householdRes, membersRes, txRes, needsRes, billsRes, bpRes, actRes, debtPayRes] =
           await Promise.all([
             supabase.from("households").select("*").eq("id", activeHouseholdId).single(),
             supabase
@@ -550,6 +571,12 @@ export function useKeeperStore(): KeeperStore {
               .eq("household_id", activeHouseholdId)
               .order("created_at", { ascending: false })
               .limit(80),
+            supabase
+              .from("debt_payments")
+              .select("*")
+              .eq("household_id", activeHouseholdId)
+              .order("created_at", { ascending: false })
+              .limit(200),
           ]);
 
         if (householdRes.error) {
@@ -837,6 +864,22 @@ export function useKeeperStore(): KeeperStore {
           // Ignore if household_activity_logs table not created yet
         }
 
+        const resolvedDebtPayments: DebtPayment[] =
+          debtPayRes.data && !debtPayRes.error
+            ? debtPayRes.data.map((row: Record<string, unknown>) => ({
+                id: String(row.id),
+                household_id: String(row.household_id),
+                from_user_id: String(row.from_user_id),
+                to_user_id: String(row.to_user_id),
+                amount: Number(row.amount),
+                note: row.note ? String(row.note) : null,
+                recorded_by: String(row.recorded_by),
+                settled_at: row.settled_at ? String(row.settled_at) : null,
+                created_at: String(row.created_at),
+              }))
+            : [];
+        setDebtPayments(resolvedDebtPayments);
+
         // Merge any pending offline-queued entries directly into local arrays before updating state & snapshot
         const queuedForHouse = loadOfflineQueue().filter((q) => q.householdId === activeHouseholdId);
         setPendingSyncCount(loadOfflineQueue().length);
@@ -907,6 +950,7 @@ export function useKeeperStore(): KeeperStore {
           needs: mergedNeeds,
           bills: normalizedBills,
           billPayments: resolvedBillPayments,
+          debtPayments: resolvedDebtPayments,
           activityLogs: resolvedActivityLogs,
         });
         } catch (err) {
@@ -987,6 +1031,7 @@ export function useKeeperStore(): KeeperStore {
           setNeeds([]);
           setBills([]);
           setBillPayments([]);
+          setDebtPayments([]);
           setActivityLogs([]);
         }
         if (mounted) setLoading(false);
@@ -1101,6 +1146,11 @@ export function useKeeperStore(): KeeperStore {
           }
         },
       )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "debt_payments", filter: `household_id=eq.${householdId}` },
+        scheduleSync,
+      )
       .subscribe((status) => {
         setRealtimeConnected(status === "SUBSCRIBED");
       });
@@ -1127,9 +1177,10 @@ export function useKeeperStore(): KeeperStore {
       needs,
       bills,
       billPayments,
+      debtPayments,
       activityLogs,
     });
-  }, [activityLogs, billPayments, bills, household, isDemoMode, loading, members, needs, profile, transactions]);
+  }, [activityLogs, billPayments, bills, debtPayments, household, isDemoMode, loading, members, needs, profile, transactions]);
 
   // Persist demo state to localStorage when in demo mode
   useEffect(() => {
@@ -1137,12 +1188,20 @@ export function useKeeperStore(): KeeperStore {
     try {
       localStorage.setItem(
         DEMO_STORAGE_KEY,
-        JSON.stringify({ currentUser: profile, household, members, transactions, needs, bills }),
+        JSON.stringify({
+          currentUser: profile,
+          household,
+          members,
+          transactions,
+          needs,
+          bills,
+          debtPayments,
+        }),
       );
     } catch {
       // Ignore storage write errors
     }
-  }, [bills, household, isDemoMode, members, needs, profile, transactions]);
+  }, [bills, debtPayments, household, isDemoMode, members, needs, profile, transactions]);
 
   const enterDemoMode = useCallback(() => {
     const seed = loadDemoState();
@@ -1154,6 +1213,7 @@ export function useKeeperStore(): KeeperStore {
     setTransactions(seed.transactions);
     setNeeds(seed.needs);
     setBills(seed.bills);
+    setDebtPayments(seed.debtPayments);
   }, []);
 
   const refresh = useCallback(async () => {
@@ -1438,6 +1498,7 @@ export function useKeeperStore(): KeeperStore {
       setHousehold(null);
       setMembers([]);
       setTransactions([]);
+      setDebtPayments([]);
       return;
     }
     const currentUserId = profile?.id ?? null;
@@ -2737,8 +2798,161 @@ export function useKeeperStore(): KeeperStore {
           await toggleNeedMemberSettled(needId, debtorId);
         }
       }
+      const nowIso = new Date().toISOString();
+      if (!isDemoMode && supabase && household) {
+        const { error: updateErr } = await supabase
+          .from("debt_payments")
+          .update({ settled_at: nowIso })
+          .eq("household_id", household.id)
+          .is("settled_at", null)
+          .or(
+            `and(from_user_id.eq.${fromUserId},to_user_id.eq.${toUserId}),and(from_user_id.eq.${toUserId},to_user_id.eq.${fromUserId})`,
+          );
+        if (updateErr) {
+          setError(updateErr.message);
+          throw updateErr;
+        }
+      }
+      setDebtPayments((prev) =>
+        prev.map((payment) =>
+          !payment.settled_at &&
+          ((payment.from_user_id === fromUserId && payment.to_user_id === toUserId) ||
+            (payment.from_user_id === toUserId && payment.to_user_id === fromUserId))
+            ? { ...payment, settled_at: nowIso }
+            : payment,
+        ),
+      );
     },
-    [bills, isDemoMode, needs, profile, toggleBillMemberSettled, toggleNeedMemberSettled],
+    [bills, household, isDemoMode, needs, profile, toggleBillMemberSettled, toggleNeedMemberSettled],
+  );
+
+  const recordDebtPayment = useCallback(
+    async ({
+      fromUserId,
+      toUserId,
+      amount,
+      remainingBefore,
+      billIds,
+      needIds,
+      note,
+    }: {
+      fromUserId: string;
+      toUserId: string;
+      amount: number;
+      remainingBefore: number;
+      billIds: string[];
+      needIds: string[];
+      note?: string;
+    }): Promise<{ fullySettled: boolean; remainingAfter: number }> => {
+      setError(null);
+      if (!isDemoMode && profile && toUserId !== profile.id) {
+        const msg = "Only the roommate who is owed money can confirm payback.";
+        setError(msg);
+        throw new Error(msg);
+      }
+      const rounded = Math.round(amount);
+      const outstanding = Math.round(remainingBefore);
+      if (
+        fromUserId === toUserId ||
+        !Number.isFinite(rounded) ||
+        rounded <= 0 ||
+        !Number.isFinite(outstanding) ||
+        outstanding <= 0
+      ) {
+        const msg = "Enter a valid payment amount greater than zero.";
+        setError(msg);
+        throw new Error(msg);
+      }
+
+      const applied = Math.min(rounded, outstanding);
+      const remainingAfter = outstanding - applied;
+      const fullySettled = remainingAfter === 0;
+      const nowIso = new Date().toISOString();
+      const debtorName =
+        members.find((member) => member.user_id === fromUserId)?.profile.full_name.split(" ")[0] ??
+        "Roommate";
+      const cleanNote = note?.trim() || null;
+
+      if (isDemoMode) {
+        const localPayment: DebtPayment = {
+          id: `demo-dp-${Date.now()}`,
+          household_id: household?.id ?? "demo-house",
+          from_user_id: fromUserId,
+          to_user_id: toUserId,
+          amount: applied,
+          note: cleanNote,
+          recorded_by: profile?.id ?? toUserId,
+          settled_at: fullySettled ? nowIso : null,
+          created_at: nowIso,
+        };
+        if (fullySettled) {
+          await settlePairwiseDebts(fromUserId, toUserId, billIds, needIds);
+        }
+        setDebtPayments((prev) => [localPayment, ...prev]);
+        void recordActivityLog(
+          "record_debt_payment",
+          "settlement",
+          fullySettled
+            ? `Confirmed final ${formatTZS(applied)} payback from ${debtorName}`
+            : `Confirmed ${formatTZS(applied)} partial payback from ${debtorName} (${formatTZS(remainingAfter)} left)`,
+        );
+        return { fullySettled, remainingAfter };
+      }
+
+      if (!supabase || !household || !profile) {
+        const msg = "Could not record the payment because the household is unavailable.";
+        setError(msg);
+        throw new Error(msg);
+      }
+
+      const { data: inserted, error: insertErr } = await supabase
+        .from("debt_payments")
+        .insert({
+          household_id: household.id,
+          from_user_id: fromUserId,
+          to_user_id: toUserId,
+          amount: applied,
+          note: cleanNote,
+          recorded_by: profile.id,
+          settled_at: fullySettled ? nowIso : null,
+        })
+        .select("*")
+        .single();
+
+      if (insertErr) {
+        setError(insertErr.message);
+        throw insertErr;
+      }
+
+      const savedPayment: DebtPayment = {
+        id: String(inserted.id),
+        household_id: String(inserted.household_id),
+        from_user_id: String(inserted.from_user_id),
+        to_user_id: String(inserted.to_user_id),
+        amount: Number(inserted.amount),
+        note: inserted.note ? String(inserted.note) : null,
+        recorded_by: String(inserted.recorded_by),
+        settled_at: inserted.settled_at ? String(inserted.settled_at) : null,
+        created_at: String(inserted.created_at),
+      };
+      markLocalWrite(savedPayment.id);
+
+      if (fullySettled) {
+        await settlePairwiseDebts(fromUserId, toUserId, billIds, needIds);
+      }
+
+      setDebtPayments((prev) => [savedPayment, ...prev]);
+      void recordActivityLog(
+        "record_debt_payment",
+        "settlement",
+        fullySettled
+          ? `Confirmed final ${formatTZS(applied)} payback from ${debtorName}`
+          : `Confirmed ${formatTZS(applied)} partial payback from ${debtorName} (${formatTZS(remainingAfter)} left)`,
+        { from_user_id: fromUserId, to_user_id: toUserId, amount: applied, remaining_after: remainingAfter },
+      );
+      return { fullySettled, remainingAfter };
+    },
+    [household, isDemoMode, markLocalWrite, members, profile, recordActivityLog, settlePairwiseDebts],
   );
 
   const deleteBill = useCallback(
@@ -3314,6 +3528,7 @@ export function useKeeperStore(): KeeperStore {
     needs,
     bills,
     billPayments,
+    debtPayments,
     activityLogs,
     enterDemoMode,
     signIn,
@@ -3344,6 +3559,7 @@ export function useKeeperStore(): KeeperStore {
     markBillPaid,
     toggleBillMemberSettled,
     settlePairwiseDebts,
+    recordDebtPayment,
     deleteBill,
     updateBudget,
     updateOverspendPlan,
