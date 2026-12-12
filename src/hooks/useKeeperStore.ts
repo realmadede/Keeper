@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Browser } from "@capacitor/browser";
 import { Capacitor } from "@capacitor/core";
-import { getMonthKey } from "../lib/analytics";
+import {
+  allocateDebtPayment,
+  computeWhoOwesWhom,
+  getDebtItemPaymentStatus,
+  getMonthKey,
+  type DebtPaymentTarget,
+} from "../lib/analytics";
 import type { KeeperBackupPayload } from "../lib/backup";
 import { createDemoSeed } from "../lib/demoData";
 import { formatTZS, toISODate } from "../lib/format";
@@ -172,9 +178,10 @@ export interface KeeperStore {
     fromUserId: string;
     toUserId: string;
     amount: number;
-    remainingBefore: number;
     billIds: string[];
     needIds: string[];
+    billId?: string;
+    needId?: string;
     note?: string;
   }) => Promise<{ fullySettled: boolean; remainingAfter: number }>;
   deleteBill: (id: string) => Promise<void>;
@@ -214,7 +221,9 @@ export interface KeeperStore {
 
 const DEMO_STORAGE_KEY = "keeper_demo_state_v1";
 
-function loadDemoState() {
+type DemoState = ReturnType<typeof createDemoSeed> & { debtPayments: DebtPayment[] };
+
+function loadDemoState(): DemoState {
   const fresh = createDemoSeed();
   try {
     const raw = localStorage.getItem(DEMO_STORAGE_KEY);
@@ -226,13 +235,14 @@ function loadDemoState() {
           ...parsed,
           needs: Array.isArray(parsed.needs) ? parsed.needs : fresh.needs,
           bills: Array.isArray(parsed.bills) ? parsed.bills : fresh.bills,
-        } as ReturnType<typeof createDemoSeed>;
+          debtPayments: Array.isArray(parsed.debtPayments) ? parsed.debtPayments : [],
+        } as DemoState;
       }
     }
   } catch {
     // Ignore storage read errors
   }
-  return fresh;
+  return { ...fresh, debtPayments: [] };
 }
 
 function mergeQueuedIntoSnapshot(
@@ -876,6 +886,9 @@ export function useKeeperStore(): KeeperStore {
               from_user_id: String(row.from_user_id),
               to_user_id: String(row.to_user_id),
               amount: Number(row.amount),
+              bill_id: row.bill_id ? String(row.bill_id) : null,
+              need_id: row.need_id ? String(row.need_id) : null,
+              source_date: row.source_date ? String(row.source_date) : null,
               note: row.note ? String(row.note) : null,
               recorded_by: String(row.recorded_by),
               settled_at: row.settled_at ? String(row.settled_at) : null,
@@ -1195,12 +1208,12 @@ export function useKeeperStore(): KeeperStore {
     try {
       localStorage.setItem(
         DEMO_STORAGE_KEY,
-        JSON.stringify({ currentUser: profile, household, members, transactions, needs, bills }),
+        JSON.stringify({ currentUser: profile, household, members, transactions, needs, bills, debtPayments }),
       );
     } catch {
       // Ignore storage write errors
     }
-  }, [bills, household, isDemoMode, members, needs, profile, transactions]);
+  }, [bills, debtPayments, household, isDemoMode, members, needs, profile, transactions]);
 
   const enterDemoMode = useCallback(() => {
     const seed = loadDemoState();
@@ -1212,6 +1225,7 @@ export function useKeeperStore(): KeeperStore {
     setTransactions(seed.transactions);
     setNeeds(seed.needs);
     setBills(seed.bills);
+    setDebtPayments(seed.debtPayments);
   }, []);
 
   const refresh = useCallback(async () => {
@@ -2256,10 +2270,14 @@ export function useKeeperStore(): KeeperStore {
       }
 
       if (isDemoMode || !supabase || !profile) return;
-      await supabase
+      const { error } = await supabase
         .from("household_needs")
         .update({ settled_by: nextSettled })
         .eq("id", needId);
+      if (error) {
+        setError(error.message);
+        throw error;
+      }
     },
     [isDemoMode, needs, profile],
   );
@@ -2755,11 +2773,14 @@ export function useKeeperStore(): KeeperStore {
       }
 
       if (isDemoMode || !supabase || !profile) return;
-      // Persist to DB if `settled_by` column exists (ignore missing-column error gracefully)
-      await supabase
+      const { error } = await supabase
         .from("recurring_bills")
         .update({ settled_by: nextSettled })
         .eq("id", billId);
+      if (error) {
+        setError(error.message);
+        throw error;
+      }
     },
     [bills, isDemoMode, profile],
   );
@@ -2768,44 +2789,66 @@ export function useKeeperStore(): KeeperStore {
     async (fromUserId: string, toUserId: string, billIds: string[], needIds: string[]) => {
       if (!isDemoMode && profile && toUserId !== profile.id) {
         setError("Only the roommate who is owed money can confirm settlement.");
-        return;
+        throw new Error("Only the roommate who is owed money can confirm settlement.");
       }
       for (const billId of billIds) {
         const b = bills.find((x) => x.id === billId);
-        if (!b || b.paid_mode !== "single") continue;
-        const debtorId = b.paid_by === toUserId ? fromUserId : b.paid_by === fromUserId ? toUserId : null;
-        if (debtorId && !(b.settled_by ?? []).includes(debtorId)) {
-          await toggleBillMemberSettled(billId, debtorId);
-        }
+        if (
+          b?.paid_mode === "single" &&
+          b.paid_by === toUserId &&
+          !(b.settled_by ?? []).includes(fromUserId)
+        ) await toggleBillMemberSettled(billId, fromUserId);
       }
       for (const needId of needIds) {
         const n = needs.find((x) => x.id === needId);
-        if (!n || n.paid_mode !== "single") continue;
-        const debtorId = n.paid_by === toUserId ? fromUserId : n.paid_by === fromUserId ? toUserId : null;
-        if (debtorId && !(n.settled_by ?? []).includes(debtorId)) {
-          await toggleNeedMemberSettled(needId, debtorId);
-        }
+        if (
+          n?.paid_mode === "single" &&
+          n.paid_by === toUserId &&
+          !(n.settled_by ?? []).includes(fromUserId)
+        ) await toggleNeedMemberSettled(needId, fromUserId);
       }
       const nowIso = new Date().toISOString();
+      if (!isDemoMode && supabase && household) {
+        if (billIds.length > 0) {
+          const { error } = await supabase
+            .from("debt_payments")
+            .update({ settled_at: nowIso })
+            .eq("household_id", household.id)
+            .eq("from_user_id", fromUserId)
+            .eq("to_user_id", toUserId)
+            .is("settled_at", null)
+            .in("bill_id", billIds);
+          if (error) {
+            setError(error.message);
+            throw error;
+          }
+        }
+        if (needIds.length > 0) {
+          const { error } = await supabase
+            .from("debt_payments")
+            .update({ settled_at: nowIso })
+            .eq("household_id", household.id)
+            .eq("from_user_id", fromUserId)
+            .eq("to_user_id", toUserId)
+            .is("settled_at", null)
+            .in("need_id", needIds);
+          if (error) {
+            setError(error.message);
+            throw error;
+          }
+        }
+      }
       setDebtPayments((prev) =>
-        prev.map((p) =>
-          !p.settled_at &&
-          ((p.from_user_id === fromUserId && p.to_user_id === toUserId) ||
-            (p.from_user_id === toUserId && p.to_user_id === fromUserId))
-            ? { ...p, settled_at: nowIso }
-            : p,
+        prev.map((payment) =>
+          !payment.settled_at &&
+          payment.from_user_id === fromUserId &&
+          payment.to_user_id === toUserId &&
+          ((payment.bill_id && billIds.includes(payment.bill_id)) ||
+            (payment.need_id && needIds.includes(payment.need_id)))
+            ? { ...payment, settled_at: nowIso }
+            : payment,
         ),
       );
-      if (!isDemoMode && supabase && household) {
-        await supabase
-          .from("debt_payments")
-          .update({ settled_at: nowIso })
-          .eq("household_id", household.id)
-          .is("settled_at", null)
-          .or(
-            `and(from_user_id.eq.${fromUserId},to_user_id.eq.${toUserId}),and(from_user_id.eq.${toUserId},to_user_id.eq.${fromUserId})`,
-          );
-      }
     },
     [bills, household, isDemoMode, needs, profile, toggleBillMemberSettled, toggleNeedMemberSettled],
   );
@@ -2815,17 +2858,19 @@ export function useKeeperStore(): KeeperStore {
       fromUserId,
       toUserId,
       amount,
-      remainingBefore,
       billIds,
       needIds,
+      billId,
+      needId,
       note,
     }: {
       fromUserId: string;
       toUserId: string;
       amount: number;
-      remainingBefore: number;
       billIds: string[];
       needIds: string[];
+      billId?: string;
+      needId?: string;
       note?: string;
     }): Promise<{ fullySettled: boolean; remainingAfter: number }> => {
       setError(null);
@@ -2835,97 +2880,257 @@ export function useKeeperStore(): KeeperStore {
         throw new Error(msg);
       }
       const rounded = Math.round(amount);
-      if (!Number.isFinite(rounded) || rounded <= 0) {
-        const msg = "Enter a valid payment amount greater than zero.";
+      if (
+        fromUserId === toUserId ||
+        !Number.isFinite(rounded) ||
+        rounded <= 0 ||
+        Boolean(billId && needId)
+      ) {
+        const msg =
+          Number.isFinite(rounded) && rounded > 0 && fromUserId !== toUserId
+            ? "Choose exactly one bill or need for this payment."
+            : "Enter a valid payment amount greater than zero.";
         setError(msg);
         throw new Error(msg);
       }
-      const applied = Math.min(rounded, Math.max(1, Math.round(remainingBefore)));
-      const remainingAfter = Math.max(0, Math.round(remainingBefore) - applied);
-      const fullySettled = remainingAfter === 0;
+
       const nowIso = new Date().toISOString();
       const debtorName =
         members.find((m) => m.user_id === fromUserId)?.profile.full_name.split(" ")[0] ??
         "Roommate";
       const cleanNote = note?.trim() || null;
 
-      if (isDemoMode || !supabase || !household || !profile) {
-        const localPayment: DebtPayment = {
-          id: `demo-dp-${Date.now()}`,
-          household_id: household?.id ?? "demo-house",
-          from_user_id: fromUserId,
-          to_user_id: toUserId,
-          amount: applied,
-          note: cleanNote,
-          recorded_by: profile?.id ?? toUserId,
-          settled_at: fullySettled ? nowIso : null,
-          created_at: nowIso,
-        };
-        if (fullySettled) {
-          await settlePairwiseDebts(fromUserId, toUserId, billIds, needIds);
-          setDebtPayments((prev) => [localPayment, ...prev]);
-        } else {
-          setDebtPayments((prev) => [localPayment, ...prev]);
+      const memberCount = Math.max(1, members.length);
+      const getBillTarget = (id: string): DebtPaymentTarget | null => {
+        const bill = bills.find((item) => item.id === id);
+        if (
+          !bill ||
+          bill.paid_mode !== "single" ||
+          bill.paid_by !== toUserId ||
+          !bill.last_paid_month
+        ) {
+          return null;
         }
+        const remainder = Math.max(
+          0,
+          bill.amount - Math.max(0, Math.min(bill.amount, bill.pool_amount_used ?? 0)),
+        );
+        const share = Math.round(remainder / memberCount);
+        if (share <= 0 || (bill.settled_by ?? []).includes(fromUserId)) return null;
+        return {
+          billId: bill.id,
+          sourceDate: `${bill.last_paid_month}-01`,
+          fromUserId,
+          toUserId,
+          grossAmount: share,
+          sortDate: `${bill.last_paid_month}-01`,
+        };
+      };
+      const getNeedTarget = (id: string): DebtPaymentTarget | null => {
+        const need = needs.find((item) => item.id === id);
+        if (
+          !need ||
+          !need.is_bought ||
+          need.paid_mode !== "single" ||
+          need.paid_by !== toUserId
+        ) {
+          return null;
+        }
+        const finalAmount = need.actual_amount ?? need.estimated_amount ?? 0;
+        const remainder = Math.max(
+          0,
+          finalAmount - Math.max(0, Math.min(finalAmount, need.pool_amount_used ?? 0)),
+        );
+        const share = Math.round(remainder / memberCount);
+        if (share <= 0 || (need.settled_by ?? []).includes(fromUserId)) return null;
+        return {
+          needId: need.id,
+          sourceDate: (need.bought_at || need.created_at).slice(0, 10),
+          fromUserId,
+          toUserId,
+          grossAmount: share,
+          sortDate: need.bought_at || need.created_at,
+        };
+      };
+
+      const exactItemPayment = Boolean(billId || needId);
+      const targets: DebtPaymentTarget[] = [];
+      if (exactItemPayment) {
+        const target = billId ? getBillTarget(billId) : getNeedTarget(needId!);
+        if (target) targets.push(target);
+      } else {
+        for (const id of billIds) {
+          const target = getBillTarget(id);
+          if (target) targets.push(target);
+        }
+        for (const id of needIds) {
+          const target = getNeedTarget(id);
+          if (target) targets.push(target);
+        }
+      }
+
+      const targetStatus = (target: DebtPaymentTarget) =>
+        getDebtItemPaymentStatus(
+          target.billId ? "bill" : "need",
+          target.billId ?? target.needId!,
+          fromUserId,
+          toUserId,
+          target.grossAmount,
+          debtPayments,
+          target.sourceDate,
+        );
+      const outstanding = exactItemPayment
+        ? (targets[0] ? targetStatus(targets[0]).remaining : 0)
+        : (computeWhoOwesWhom(members, bills, needs, debtPayments).find(
+            (settlement) =>
+              settlement.from.user_id === fromUserId && settlement.to.user_id === toUserId,
+          )?.amount ?? 0);
+
+      if (outstanding <= 0 || rounded > outstanding) {
+        const msg =
+          outstanding <= 0
+            ? "No outstanding balance remains for this payment."
+            : `Payment cannot exceed the remaining balance of ${formatTZS(outstanding)}.`;
+        setError(msg);
+        throw new Error(msg);
+      }
+
+      const allocations = allocateDebtPayment(rounded, targets, debtPayments);
+      if (!allocations) {
+        const msg = "Could not allocate this payment to the selected outstanding debts.";
+        setError(msg);
+        throw new Error(msg);
+      }
+      const remainingAfter = outstanding - rounded;
+      const fullySettled = remainingAfter === 0;
+      const completedBillIds: string[] = [];
+      const completedNeedIds: string[] = [];
+      for (const allocation of allocations) {
+        const target = targets.find(
+          (item) => item.billId === allocation.billId && item.needId === allocation.needId,
+        );
+        if (!target || allocation.amount < targetStatus(target).remaining) continue;
+        if (allocation.billId) completedBillIds.push(allocation.billId);
+        if (allocation.needId) completedNeedIds.push(allocation.needId);
+      }
+
+      const payloads = allocations.map((allocation) => ({
+        household_id: household?.id ?? "demo-house",
+        from_user_id: fromUserId,
+        to_user_id: toUserId,
+        amount: allocation.amount,
+        bill_id: allocation.billId ?? null,
+        need_id: allocation.needId ?? null,
+        source_date: allocation.sourceDate,
+        note: cleanNote,
+        recorded_by: profile?.id ?? toUserId,
+        settled_at: null,
+      }));
+
+      if (isDemoMode) {
+        if (completedBillIds.length > 0 || completedNeedIds.length > 0) {
+          await settlePairwiseDebts(fromUserId, toUserId, completedBillIds, completedNeedIds);
+        }
+        const localPayments: DebtPayment[] = allocations.map((allocation, index) => ({
+          id: `demo-dp-${Date.now()}-${index}`,
+          ...payloads[index],
+          household_id: household?.id ?? "demo-house",
+          amount: allocation.amount,
+          bill_id: allocation.billId ?? null,
+          need_id: allocation.needId ?? null,
+          recorded_by: profile?.id ?? toUserId,
+          settled_at:
+            (allocation.billId && completedBillIds.includes(allocation.billId)) ||
+            (allocation.needId && completedNeedIds.includes(allocation.needId))
+              ? nowIso
+              : null,
+          created_at: nowIso,
+        }));
+        setDebtPayments((prev) => [...localPayments, ...prev]);
         void recordActivityLog(
           "record_debt_payment",
           "settlement",
           fullySettled
-            ? `Confirmed final ${formatTZS(applied)} payback from ${debtorName}`
-            : `Confirmed ${formatTZS(applied)} partial payback from ${debtorName} (${formatTZS(remainingAfter)} left)`,
+            ? `Confirmed final ${formatTZS(rounded)} payback from ${debtorName}`
+            : `Confirmed ${formatTZS(rounded)} partial payback from ${debtorName} (${formatTZS(remainingAfter)} left)`,
         );
         return { fullySettled, remainingAfter };
       }
 
+      if (!supabase || !household || !profile) {
+        const msg = "Could not record the payment because the household is unavailable.";
+        setError(msg);
+        throw new Error(msg);
+      }
+
       const { data: inserted, error: insertErr } = await supabase
         .from("debt_payments")
-        .insert({
-          household_id: household.id,
-          from_user_id: fromUserId,
-          to_user_id: toUserId,
-          amount: applied,
-          note: cleanNote,
-          recorded_by: profile.id,
-          settled_at: fullySettled ? nowIso : null,
-        })
-        .select("*")
-        .single();
+        .insert(
+          payloads.map((payload) => ({
+            ...payload,
+            household_id: household.id,
+            recorded_by: profile.id,
+          })),
+        )
+        .select("*");
 
       if (insertErr) {
         setError(insertErr.message);
         throw insertErr;
       }
 
-      const savedRow: DebtPayment = {
-        id: String(inserted.id),
-        household_id: String(inserted.household_id),
-        from_user_id: String(inserted.from_user_id),
-        to_user_id: String(inserted.to_user_id),
-        amount: Number(inserted.amount),
-        note: inserted.note ? String(inserted.note) : null,
-        recorded_by: String(inserted.recorded_by),
-        settled_at: inserted.settled_at ? String(inserted.settled_at) : null,
-        created_at: String(inserted.created_at),
-      };
-      markLocalWrite(savedRow.id);
+      const savedPayments: DebtPayment[] = inserted.map((row: Record<string, unknown>) => ({
+        id: String(row.id),
+        household_id: String(row.household_id),
+        from_user_id: String(row.from_user_id),
+        to_user_id: String(row.to_user_id),
+        amount: Number(row.amount),
+        bill_id: row.bill_id ? String(row.bill_id) : null,
+        need_id: row.need_id ? String(row.need_id) : null,
+        source_date: row.source_date ? String(row.source_date) : null,
+        note: row.note ? String(row.note) : null,
+        recorded_by: String(row.recorded_by),
+        settled_at: row.settled_at ? String(row.settled_at) : null,
+        created_at: String(row.created_at),
+      }));
+      savedPayments.forEach((payment) => markLocalWrite(payment.id));
 
-      if (fullySettled) {
-        await settlePairwiseDebts(fromUserId, toUserId, billIds, needIds);
+      if (completedBillIds.length > 0 || completedNeedIds.length > 0) {
+        await settlePairwiseDebts(fromUserId, toUserId, completedBillIds, completedNeedIds);
       }
 
-      setDebtPayments((prev) => [savedRow, ...prev]);
+      const completedBills = new Set(completedBillIds);
+      const completedNeeds = new Set(completedNeedIds);
+      const settledPayments = savedPayments.map((payment) =>
+        (payment.bill_id && completedBills.has(payment.bill_id)) ||
+        (payment.need_id && completedNeeds.has(payment.need_id))
+          ? { ...payment, settled_at: nowIso }
+          : payment,
+      );
+      setDebtPayments((prev) => [...settledPayments, ...prev]);
       void recordActivityLog(
         "record_debt_payment",
         "settlement",
         fullySettled
-          ? `Confirmed final ${formatTZS(applied)} payback from ${debtorName}`
-          : `Confirmed ${formatTZS(applied)} partial payback from ${debtorName} (${formatTZS(remainingAfter)} left)`,
-        { from_user_id: fromUserId, to_user_id: toUserId, amount: applied, remaining_after: remainingAfter },
+          ? `Confirmed final ${formatTZS(rounded)} payback from ${debtorName}`
+          : `Confirmed ${formatTZS(rounded)} partial payback from ${debtorName} (${formatTZS(remainingAfter)} left)`,
+        { from_user_id: fromUserId, to_user_id: toUserId, amount: rounded, remaining_after: remainingAfter },
       );
 
       return { fullySettled, remainingAfter };
     },
-    [household, isDemoMode, markLocalWrite, members, profile, recordActivityLog, settlePairwiseDebts],
+    [
+      bills,
+      debtPayments,
+      household,
+      isDemoMode,
+      markLocalWrite,
+      members,
+      needs,
+      profile,
+      recordActivityLog,
+      settlePairwiseDebts,
+    ],
   );
 
   const deleteBill = useCallback(

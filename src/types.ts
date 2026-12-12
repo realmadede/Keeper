@@ -173,6 +173,9 @@ export interface DebtPayment {
   from_user_id: string;
   to_user_id: string;
   amount: number;
+  bill_id?: string | null;
+  need_id?: string | null;
+  source_date?: string | null;
   note?: string | null;
   recorded_by: string;
   settled_at?: string | null;

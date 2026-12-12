@@ -773,6 +773,7 @@ export function computeMemberTotals(
   needs: HouseholdNeed[],
   scope: "all_time" | "this_month" = "all_time",
   referenceDate = new Date(),
+  debtPayments: DebtPayment[] = [],
 ): MemberTotalSummary[] {
   const monthPrefix = getMonthKey(referenceDate);
   const memberCount = Math.max(1, members.length);
@@ -821,29 +822,37 @@ export function computeMemberTotals(
     if (b.paid_mode === "single" && b.paid_by && byUser.has(b.paid_by)) {
       const payer = byUser.get(b.paid_by)!;
       const settledSet = new Set(b.settled_by ?? []);
-      let settledOthers = 0;
+      let paidBackByOthers = 0;
       for (const m of members) {
         if (m.user_id === b.paid_by) continue;
         const other = byUser.get(m.user_id)!;
-        if (settledSet.has(m.user_id)) {
-          settledOthers += 1;
-          other.billsPaid += share;
+        const paidBack = settledSet.has(m.user_id)
+          ? share
+          : getDebtItemPaymentStatus(
+              "bill",
+              b.id,
+              m.user_id,
+              b.paid_by,
+              share,
+              debtPayments,
+              `${b.last_paid_month}-01`,
+            ).paidAmount;
+        if (paidBack > 0) {
+          paidBackByOthers += paidBack;
+          other.billsPaid += paidBack;
           other.items.push({
             source: "bill",
             label: `${b.title} (paid back)`,
-            amount: share,
+            amount: paidBack,
             dateLabel: b.last_paid_month,
           });
-        } else {
-          other.netPayback -= share;
-          payer.netPayback += share;
         }
       }
-      const payerNet = Math.max(0, remainder - settledOthers * share);
+      const payerNet = Math.max(0, remainder - paidBackByOthers);
       payer.billsPaid += payerNet;
       payer.items.push({
         source: "bill",
-        label: settledOthers > 0 ? `${b.title} (net after payback)` : `${b.title} (covered)`,
+        label: paidBackByOthers > 0 ? `${b.title} (net after payback)` : `${b.title} (covered)`,
         amount: payerNet,
         dateLabel: b.last_paid_month,
       });
@@ -876,29 +885,37 @@ export function computeMemberTotals(
     if (n.paid_mode === "single" && n.paid_by && byUser.has(n.paid_by)) {
       const payer = byUser.get(n.paid_by)!;
       const settledSet = new Set(n.settled_by ?? []);
-      let settledOthers = 0;
+      let paidBackByOthers = 0;
       for (const m of members) {
         if (m.user_id === n.paid_by) continue;
         const other = byUser.get(m.user_id)!;
-        if (settledSet.has(m.user_id)) {
-          settledOthers += 1;
-          other.needsPaid += share;
+        const paidBack = settledSet.has(m.user_id)
+          ? share
+          : getDebtItemPaymentStatus(
+              "need",
+              n.id,
+              m.user_id,
+              n.paid_by,
+              share,
+              debtPayments,
+              dateStr,
+            ).paidAmount;
+        if (paidBack > 0) {
+          paidBackByOthers += paidBack;
+          other.needsPaid += paidBack;
           other.items.push({
             source: "need",
             label: `${n.title} (paid back)`,
-            amount: share,
+            amount: paidBack,
             dateLabel: dateStr,
           });
-        } else {
-          other.netPayback -= share;
-          payer.netPayback += share;
         }
       }
-      const payerNet = Math.max(0, remainder - settledOthers * share);
+      const payerNet = Math.max(0, remainder - paidBackByOthers);
       payer.needsPaid += payerNet;
       payer.items.push({
         source: "need",
-        label: settledOthers > 0 ? `${n.title} (net after payback)` : `${n.title} (covered)`,
+        label: paidBackByOthers > 0 ? `${n.title} (net after payback)` : `${n.title} (covered)`,
         amount: payerNet,
         dateLabel: dateStr,
       });
@@ -914,6 +931,38 @@ export function computeMemberTotals(
         });
       }
     }
+  }
+
+  const scopedBills =
+    scope === "this_month" ? bills.filter((bill) => bill.last_paid_month === monthPrefix) : bills;
+  const scopedNeeds =
+    scope === "this_month"
+      ? needs.filter((need) =>
+          (need.bought_at || need.created_at || "").startsWith(monthPrefix),
+        )
+      : needs;
+  const scopedBillIds = new Set(scopedBills.map((bill) => bill.id));
+  const scopedNeedIds = new Set(scopedNeeds.map((need) => need.id));
+  const scopedDebtPayments =
+    scope === "this_month"
+      ? debtPayments.filter(
+          (payment) =>
+            (payment.bill_id !== null && payment.bill_id !== undefined &&
+              scopedBillIds.has(payment.bill_id)) ||
+            (payment.need_id !== null && payment.need_id !== undefined &&
+              scopedNeedIds.has(payment.need_id)),
+        )
+      : debtPayments;
+  for (const settlement of computeWhoOwesWhom(
+    members,
+    scopedBills,
+    scopedNeeds,
+    scopedDebtPayments,
+  )) {
+    const debtor = byUser.get(settlement.from.user_id);
+    const creditor = byUser.get(settlement.to.user_id);
+    if (debtor) debtor.netPayback -= settlement.amount;
+    if (creditor) creditor.netPayback += settlement.amount;
   }
 
   return Array.from(byUser.values())
@@ -936,6 +985,96 @@ export interface PairwiseSettlement {
   itemCount: number;
 }
 
+export interface DebtPaymentTarget {
+  billId?: string;
+  needId?: string;
+  sourceDate: string;
+  fromUserId: string;
+  toUserId: string;
+  grossAmount: number;
+  sortDate: string;
+}
+
+export interface DebtPaymentAllocation {
+  billId?: string;
+  needId?: string;
+  sourceDate: string;
+  amount: number;
+}
+
+export function getDebtItemPaymentStatus(
+  kind: "bill" | "need",
+  itemId: string,
+  fromUserId: string,
+  toUserId: string,
+  grossAmount: number,
+  debtPayments: DebtPayment[],
+  sourceDate?: string,
+): { paidAmount: number; remaining: number } {
+  const paidAmount = Math.min(
+    Math.max(0, grossAmount),
+    debtPayments.reduce((sum, payment) => {
+      if (
+        payment.settled_at ||
+        payment.from_user_id !== fromUserId ||
+        payment.to_user_id !== toUserId
+      ) {
+        return sum;
+      }
+      if (
+        kind === "bill" &&
+        payment.bill_id === itemId &&
+        (!sourceDate || payment.source_date === sourceDate)
+      ) {
+        return sum + payment.amount;
+      }
+      if (
+        kind === "need" &&
+        payment.need_id === itemId &&
+        (!sourceDate || payment.source_date === sourceDate)
+      ) {
+        return sum + payment.amount;
+      }
+      return sum;
+    }, 0),
+  );
+  return { paidAmount, remaining: Math.max(0, grossAmount - paidAmount) };
+}
+
+export function allocateDebtPayment(
+  amount: number,
+  targets: DebtPaymentTarget[],
+  debtPayments: DebtPayment[],
+): DebtPaymentAllocation[] | null {
+  let remaining = amount;
+  const allocations: DebtPaymentAllocation[] = [];
+
+  for (const target of [...targets].sort((a, b) => a.sortDate.localeCompare(b.sortDate))) {
+    if (remaining <= 0) break;
+    if (Boolean(target.billId) === Boolean(target.needId)) continue;
+    const status = getDebtItemPaymentStatus(
+      target.billId ? "bill" : "need",
+      target.billId ?? target.needId!,
+      target.fromUserId,
+      target.toUserId,
+      target.grossAmount,
+      debtPayments,
+      target.sourceDate,
+    );
+    const applied = Math.min(remaining, status.remaining);
+    if (applied <= 0) continue;
+    allocations.push({
+      billId: target.billId,
+      needId: target.needId,
+      sourceDate: target.sourceDate,
+      amount: applied,
+    });
+    remaining -= applied;
+  }
+
+  return remaining === 0 ? allocations : null;
+}
+
 /**
  * Aggregates all unsettled 1-member bills and bought needs into net roommate-to-roommate
  * transfers so roommates can settle full or partial amounts.
@@ -952,23 +1091,42 @@ export function computeWhoOwesWhom(
   // Track directed debts: key = `${debtorId}->${creditorId}`
   const directed = new Map<
     string,
-    { amount: number; billIds: Set<string>; needIds: Set<string> }
+    {
+      amount: number;
+      grossAmount: number;
+      paidAmount: number;
+      billIds: Set<string>;
+      needIds: Set<string>;
+    }
   >();
 
   const addDebt = (
     debtorId: string,
     creditorId: string,
     share: number,
-    source: { billId?: string; needId?: string },
+    source: { billId?: string; needId?: string; sourceDate: string },
   ) => {
     if (debtorId === creditorId || share <= 0) return;
+    const paymentStatus = getDebtItemPaymentStatus(
+      source.billId ? "bill" : "need",
+      source.billId ?? source.needId!,
+      debtorId,
+      creditorId,
+      share,
+      debtPayments,
+      source.sourceDate,
+    );
     const key = `${debtorId}->${creditorId}`;
     const entry = directed.get(key) ?? {
       amount: 0,
+      grossAmount: 0,
+      paidAmount: 0,
       billIds: new Set<string>(),
       needIds: new Set<string>(),
     };
-    entry.amount += share;
+    entry.amount += paymentStatus.remaining;
+    entry.grossAmount += share;
+    entry.paidAmount += paymentStatus.paidAmount;
     if (source.billId) entry.billIds.add(source.billId);
     if (source.needId) entry.needIds.add(source.needId);
     directed.set(key, entry);
@@ -984,7 +1142,10 @@ export function computeWhoOwesWhom(
     const settled = new Set(b.settled_by ?? []);
     for (const m of members) {
       if (m.user_id === b.paid_by || settled.has(m.user_id)) continue;
-      addDebt(m.user_id, b.paid_by, share, { billId: b.id });
+      addDebt(m.user_id, b.paid_by, share, {
+        billId: b.id,
+        sourceDate: `${b.last_paid_month}-01`,
+      });
     }
   }
 
@@ -997,13 +1158,14 @@ export function computeWhoOwesWhom(
     if (remainder <= 0) continue;
     const share = Math.round(remainder / memberCount);
     const settled = new Set(n.settled_by ?? []);
+    const sourceDate = (n.bought_at || n.created_at || "").slice(0, 10);
     for (const m of members) {
       if (m.user_id === n.paid_by || settled.has(m.user_id)) continue;
-      addDebt(m.user_id, n.paid_by, share, { needId: n.id });
+      addDebt(m.user_id, n.paid_by, share, { needId: n.id, sourceDate });
     }
   }
 
-  // Index open (unsettled) partial payments per canonical pair
+  // Keep unallocated legacy payments as pair-level credits; new payments are item-linked.
   const openPaymentsByPair = new Map<string, DebtPayment[]>();
   for (const p of debtPayments) {
     if (p.settled_at || p.amount <= 0 || p.from_user_id === p.to_user_id) continue;
@@ -1027,27 +1189,34 @@ export function computeWhoOwesWhom(
     visitedPairs.add(canonical);
 
     const ba = directed.get(`${bId}->${aId}`);
-    const netGross = ab.amount - (ba?.amount ?? 0);
-    if (netGross === 0) continue;
+    const netOutstanding = ab.amount - (ba?.amount ?? 0);
+    if (netOutstanding === 0) continue;
 
-    const fromId = netGross > 0 ? aId : bId;
-    const toId = netGross > 0 ? bId : aId;
-    const grossAmount = Math.abs(netGross);
-    const from = memberById.get(fromId);
-    const to = memberById.get(toId);
-    if (!from || !to) continue;
-
+    const fromId = netOutstanding > 0 ? aId : bId;
+    const toId = netOutstanding > 0 ? bId : aId;
     const pairPayments = (openPaymentsByPair.get(canonical) ?? []).sort((x, y) =>
       y.created_at.localeCompare(x.created_at),
     );
-    const netPaid = pairPayments.reduce((sum, p) => {
+    const netUnallocatedPaid = pairPayments.reduce((sum, p) => {
+      if (p.bill_id || p.need_id) return sum;
       if (p.from_user_id === fromId && p.to_user_id === toId) return sum + p.amount;
       if (p.from_user_id === toId && p.to_user_id === fromId) return sum - p.amount;
       return sum;
     }, 0);
-    const paidAmount = Math.max(0, Math.min(grossAmount, netPaid));
-    const remaining = Math.max(0, grossAmount - paidAmount);
-    if (remaining <= 0) continue;
+    const grossRemaining = Math.abs(netOutstanding);
+    const paidFromUnallocated = Math.min(grossRemaining, Math.max(0, netUnallocatedPaid));
+    const remaining = grossRemaining - paidFromUnallocated;
+    if (remaining === 0) continue;
+
+    const grossNet = ab.grossAmount - (ba?.grossAmount ?? 0);
+    const paidAmount =
+      Math.sign(grossNet) === Math.sign(netOutstanding)
+        ? Math.max(0, Math.abs(grossNet) - remaining)
+        : 0;
+    const grossAmount = paidAmount + remaining;
+    const from = memberById.get(fromId);
+    const to = memberById.get(toId);
+    if (!from || !to) continue;
 
     const allBillIds = new Set([...ab.billIds, ...(ba?.billIds ?? [])]);
     const allNeedIds = new Set([...ab.needIds, ...(ba?.needIds ?? [])]);
@@ -1059,7 +1228,9 @@ export function computeWhoOwesWhom(
       amount: remaining,
       grossAmount,
       paidAmount,
-      payments: pairPayments.filter((p) => p.from_user_id === fromId && p.to_user_id === toId),
+      payments: pairPayments.filter(
+        (p) => p.from_user_id === fromId && p.to_user_id === toId,
+      ),
       billIds: Array.from(allBillIds),
       needIds: Array.from(allNeedIds),
       itemCount,
