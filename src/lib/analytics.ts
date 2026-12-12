@@ -2,6 +2,7 @@ import {
   EXPENSE_CATEGORIES,
   getCategoryMeta,
   isOwnPocketExpense,
+  type DebtPayment,
   type ExpenseCategoryId,
   type HouseholdMember,
   type HouseholdNeed,
@@ -927,6 +928,9 @@ export interface PairwiseSettlement {
   from: HouseholdMember;
   to: HouseholdMember;
   amount: number;
+  grossAmount: number;
+  paidAmount: number;
+  payments: DebtPayment[];
   billIds: string[];
   needIds: string[];
   itemCount: number;
@@ -934,12 +938,13 @@ export interface PairwiseSettlement {
 
 /**
  * Aggregates all unsettled 1-member bills and bought needs into net roommate-to-roommate
- * transfers so roommates can settle multiple items in one tap.
+ * transfers so roommates can settle full or partial amounts.
  */
 export function computeWhoOwesWhom(
   members: HouseholdMember[],
   bills: RecurringBill[],
   needs: HouseholdNeed[],
+  debtPayments: DebtPayment[] = [],
 ): PairwiseSettlement[] {
   const memberCount = Math.max(1, members.length);
   const memberById = new Map(members.map((m) => [m.user_id, m]));
@@ -998,6 +1003,19 @@ export function computeWhoOwesWhom(
     }
   }
 
+  // Index open (unsettled) partial payments per canonical pair
+  const openPaymentsByPair = new Map<string, DebtPayment[]>();
+  for (const p of debtPayments) {
+    if (p.settled_at || p.amount <= 0 || p.from_user_id === p.to_user_id) continue;
+    const canonical =
+      p.from_user_id < p.to_user_id
+        ? `${p.from_user_id}|${p.to_user_id}`
+        : `${p.to_user_id}|${p.from_user_id}`;
+    const list = openPaymentsByPair.get(canonical) ?? [];
+    list.push(p);
+    openPaymentsByPair.set(canonical, list);
+  }
+
   // Net opposing pairs (A->B vs B->A) so roommates only make one net transfer
   const visitedPairs = new Set<string>();
   const settlements: PairwiseSettlement[] = [];
@@ -1009,38 +1027,43 @@ export function computeWhoOwesWhom(
     visitedPairs.add(canonical);
 
     const ba = directed.get(`${bId}->${aId}`);
-    const net = ab.amount - (ba?.amount ?? 0);
+    const netGross = ab.amount - (ba?.amount ?? 0);
+    if (netGross === 0) continue;
+
+    const fromId = netGross > 0 ? aId : bId;
+    const toId = netGross > 0 ? bId : aId;
+    const grossAmount = Math.abs(netGross);
+    const from = memberById.get(fromId);
+    const to = memberById.get(toId);
+    if (!from || !to) continue;
+
+    const pairPayments = (openPaymentsByPair.get(canonical) ?? []).sort((x, y) =>
+      y.created_at.localeCompare(x.created_at),
+    );
+    const netPaid = pairPayments.reduce((sum, p) => {
+      if (p.from_user_id === fromId && p.to_user_id === toId) return sum + p.amount;
+      if (p.from_user_id === toId && p.to_user_id === fromId) return sum - p.amount;
+      return sum;
+    }, 0);
+    const paidAmount = Math.max(0, Math.min(grossAmount, netPaid));
+    const remaining = Math.max(0, grossAmount - paidAmount);
+    if (remaining <= 0) continue;
+
     const allBillIds = new Set([...ab.billIds, ...(ba?.billIds ?? [])]);
     const allNeedIds = new Set([...ab.needIds, ...(ba?.needIds ?? [])]);
     const itemCount = allBillIds.size + allNeedIds.size;
 
-    if (net > 0) {
-      const from = memberById.get(aId);
-      const to = memberById.get(bId);
-      if (from && to) {
-        settlements.push({
-          from,
-          to,
-          amount: net,
-          billIds: Array.from(allBillIds),
-          needIds: Array.from(allNeedIds),
-          itemCount,
-        });
-      }
-    } else if (net < 0) {
-      const from = memberById.get(bId);
-      const to = memberById.get(aId);
-      if (from && to) {
-        settlements.push({
-          from,
-          to,
-          amount: Math.abs(net),
-          billIds: Array.from(allBillIds),
-          needIds: Array.from(allNeedIds),
-          itemCount,
-        });
-      }
-    }
+    settlements.push({
+      from,
+      to,
+      amount: remaining,
+      grossAmount,
+      paidAmount,
+      payments: pairPayments.filter((p) => p.from_user_id === fromId && p.to_user_id === toId),
+      billIds: Array.from(allBillIds),
+      needIds: Array.from(allNeedIds),
+      itemCount,
+    });
   }
 
   return settlements.sort((a, b) => b.amount - a.amount);

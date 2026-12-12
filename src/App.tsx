@@ -1650,6 +1650,7 @@ export function App() {
                   transactions={store.transactions}
                   bills={store.bills}
                   needs={store.needs}
+                  debtPayments={store.debtPayments}
                   activityLogs={store.activityLogs}
                   isDemoMode={store.isDemoMode}
                   realtimeConnected={store.realtimeConnected}
@@ -1657,9 +1658,13 @@ export function App() {
                   onPromoteMember={store.promoteMember}
                   onRemoveMember={store.removeMember}
                   onRegenerateInviteCode={store.regenerateInviteCode}
-                  onSettlePairwiseDebts={async (fromId, toId, billIds, needIds) => {
-                    await store.settlePairwiseDebts(fromId, toId, billIds, needIds);
-                    showToast("Settled all pending items");
+                  onRecordDebtPayment={async (input) => {
+                    const res = await store.recordDebtPayment(input);
+                    showToast(
+                      res.fullySettled
+                        ? "Balance settled in full"
+                        : `Confirmed ${formatTZS(input.amount)} · ${formatTZS(res.remainingAfter)} left`,
+                    );
                   }}
                 />
               </div>

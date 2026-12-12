@@ -1,1 +1,1 @@
-- Refined Liquid Glass theming across buttons, inputs, segmented controls, dialogs, and modals to match Keeper's warm-stone, obsidian, and brass palette.
+- Partial debt payments in Who owes whom: confirm any partial or full payback amount with live remaining balance preview and payment history.

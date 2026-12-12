@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Button, Dialog } from "glisse";
+import { Button, Dialog, Input } from "glisse";
 import {
   ArrowRight,
   Check,
@@ -19,10 +19,12 @@ import {
   computeMemberTotals,
   computeWhoOwesWhom,
   type MemberTotalSummary,
+  type PairwiseSettlement,
 } from "../lib/analytics";
 import { formatTZS, getInitials } from "../lib/format";
 import { generateQrMatrix } from "../lib/qr";
 import type {
+  DebtPayment,
   Household,
   HouseholdActivityLog,
   HouseholdMember,
@@ -40,6 +42,7 @@ interface HouseholdViewProps {
   transactions: Transaction[];
   bills: RecurringBill[];
   needs: HouseholdNeed[];
+  debtPayments?: DebtPayment[];
   activityLogs?: HouseholdActivityLog[];
   isDemoMode: boolean;
   realtimeConnected: boolean;
@@ -47,12 +50,14 @@ interface HouseholdViewProps {
   onPromoteMember: (userId: string) => Promise<void>;
   onRemoveMember: (userId: string) => Promise<void>;
   onRegenerateInviteCode: () => Promise<void>;
-  onSettlePairwiseDebts: (
-    fromUserId: string,
-    toUserId: string,
-    billIds: string[],
-    needIds: string[],
-  ) => Promise<void>;
+  onRecordDebtPayment: (input: {
+    fromUserId: string;
+    toUserId: string;
+    amount: number;
+    remainingBefore: number;
+    billIds: string[];
+    needIds: string[];
+  }) => Promise<void>;
 }
 
 export function HouseholdView({
@@ -62,6 +67,7 @@ export function HouseholdView({
   transactions,
   bills,
   needs,
+  debtPayments = [],
   activityLogs = [],
   isDemoMode,
   realtimeConnected,
@@ -69,7 +75,7 @@ export function HouseholdView({
   onPromoteMember,
   onRemoveMember,
   onRegenerateInviteCode,
-  onSettlePairwiseDebts,
+  onRecordDebtPayment,
 }: HouseholdViewProps) {
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -82,7 +88,9 @@ export function HouseholdView({
   const [expandedMemberId, setExpandedMemberId] = useState<string | null>(null);
   const [copiedMemberId, setCopiedMemberId] = useState<string | null>(null);
 
-  const [settlingKey, setSettlingKey] = useState<string | null>(null);
+  const [activeSettlement, setActiveSettlement] = useState<PairwiseSettlement | null>(null);
+  const [payAmountInput, setPayAmountInput] = useState("");
+  const [submittingPayback, setSubmittingPayback] = useState(false);
 
   const memberTotals = useMemo(
     () => computeMemberTotals(members, transactions, bills, needs, totalsScope),
@@ -90,9 +98,35 @@ export function HouseholdView({
   );
 
   const settlements = useMemo(
-    () => computeWhoOwesWhom(members, bills, needs),
-    [bills, members, needs],
+    () => computeWhoOwesWhom(members, bills, needs, debtPayments),
+    [bills, debtPayments, members, needs],
   );
+
+  const parsedPayAmount = Math.round(Number(payAmountInput.replace(/,/g, "").trim()));
+  const isPayAmountValid =
+    activeSettlement !== null &&
+    Number.isFinite(parsedPayAmount) &&
+    parsedPayAmount > 0 &&
+    parsedPayAmount <= activeSettlement.amount;
+
+  const handleConfirmDebtPayment = async () => {
+    if (!activeSettlement || !isPayAmountValid) return;
+    setSubmittingPayback(true);
+    try {
+      await onRecordDebtPayment({
+        fromUserId: activeSettlement.from.user_id,
+        toUserId: activeSettlement.to.user_id,
+        amount: parsedPayAmount,
+        remainingBefore: activeSettlement.amount,
+        billIds: activeSettlement.billIds,
+        needIds: activeSettlement.needIds,
+      });
+      setActiveSettlement(null);
+      setPayAmountInput("");
+    } finally {
+      setSubmittingPayback(false);
+    }
+  };
 
   const copyMemberStatement = async (summary: MemberTotalSummary) => {
     const scopeTitle = totalsScope === "this_month" ? "This month" : "All time";
@@ -503,48 +537,66 @@ export function HouseholdView({
           <div className="divide-y divide-stone-900/[0.06]">
             {settlements.map((s) => {
               const key = `${s.from.user_id}->${s.to.user_id}`;
-              const busy = settlingKey === key;
               return (
                 <div
                   key={key}
-                  className="flex items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0"
+                  className="py-2.5 first:pt-0 last:pb-0 space-y-1.5"
                 >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 text-xs font-medium text-[#1C1C1E]">
-                      <span className="truncate">{s.from.profile.full_name.split(" ")[0]}</span>
-                      <ArrowRight className="h-3 w-3 shrink-0 text-[#8F703F]" />
-                      <span className="truncate">{s.to.profile.full_name.split(" ")[0]}</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-xs font-medium text-[#1C1C1E]">
+                        <span className="truncate">{s.from.profile.full_name.split(" ")[0]}</span>
+                        <ArrowRight className="h-3 w-3 shrink-0 text-[#8F703F]" />
+                        <span className="truncate">{s.to.profile.full_name.split(" ")[0]}</span>
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-[#8E8E93] tabular-nums">
+                        {s.paidAmount > 0 ? (
+                          <>
+                            <span className="font-medium text-[#1C1C1E]">{formatTZS(s.amount)} left</span>
+                            {" · "}
+                            <span>{formatTZS(s.paidAmount)} paid</span>
+                          </>
+                        ) : (
+                          <>
+                            {formatTZS(s.amount)} · {s.itemCount}{" "}
+                            {s.itemCount === 1 ? "item" : "items"}
+                          </>
+                        )}
+                      </div>
                     </div>
-                    <div className="mt-0.5 text-[11px] text-[#8E8E93] tabular-nums">
-                      {formatTZS(s.amount)} · {s.itemCount}{" "}
-                      {s.itemCount === 1 ? "item" : "items"}
-                    </div>
+                    {s.to.user_id === profile.id ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveSettlement(s);
+                          setPayAmountInput(String(s.amount));
+                        }}
+                        className="shrink-0 rounded-lg bg-[#1C1C1E] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#2C2C30] transition-colors cursor-pointer"
+                      >
+                        Settle
+                      </button>
+                    ) : (
+                      <span className="shrink-0 rounded-lg border border-stone-900/[0.08] bg-[#F6F5F2] px-2 py-1 text-[11px] font-medium text-[#8E8E93]">
+                        {s.to.profile.full_name.split(" ")[0]} confirms
+                      </span>
+                    )}
                   </div>
-                  {s.to.user_id === profile.id ? (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={async () => {
-                        setSettlingKey(key);
-                        try {
-                          await onSettlePairwiseDebts(
-                            s.from.user_id,
-                            s.to.user_id,
-                            s.billIds,
-                            s.needIds,
-                          );
-                        } finally {
-                          setSettlingKey(null);
-                        }
-                      }}
-                      className="shrink-0 rounded-lg bg-[#1C1C1E] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#2C2C30] disabled:opacity-50 transition-colors cursor-pointer"
-                    >
-                      {busy ? "Settling..." : "Settle all"}
-                    </button>
-                  ) : (
-                    <span className="shrink-0 rounded-lg border border-stone-900/[0.08] bg-[#F6F5F2] px-2 py-1 text-[11px] font-medium text-[#8E8E93]">
-                      {s.to.profile.full_name.split(" ")[0]} confirms
-                    </span>
+                  {s.payments.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {s.payments.slice(0, 3).map((p) => (
+                        <span
+                          key={p.id}
+                          className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800 tabular-nums"
+                        >
+                          <Check className="h-2.5 w-2.5" />
+                          {formatTZS(p.amount)} ·{" "}
+                          {new Date(p.created_at).toLocaleDateString("en-US", {
+                            month: "short",
+                            day: "numeric",
+                          })}
+                        </span>
+                      ))}
+                    </div>
                   )}
                 </div>
               );
@@ -742,6 +794,103 @@ export function HouseholdView({
           </div>
         )}
       </section>
+      <Dialog
+        open={activeSettlement !== null}
+        dismissible={!submittingPayback}
+        onOpenChange={(next) => {
+          if (!next && !submittingPayback) {
+            setActiveSettlement(null);
+            setPayAmountInput("");
+          }
+        }}
+        title={
+          activeSettlement
+            ? `Confirm payback from ${activeSettlement.from.profile.full_name.split(" ")[0]}`
+            : "Confirm payback"
+        }
+        description={
+          activeSettlement
+            ? `Owes ${formatTZS(activeSettlement.amount)} remaining${
+                activeSettlement.paidAmount > 0
+                  ? ` (${formatTZS(activeSettlement.paidAmount)} already paid)`
+                  : ""
+              }. Confirm the full balance or enter a partial amount.`
+            : undefined
+        }
+        actions={
+          <>
+            <Button
+              size="lg"
+              disabled={submittingPayback}
+              onClick={() => {
+                setActiveSettlement(null);
+                setPayAmountInput("");
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              size="lg"
+              variant="filled"
+              disabled={submittingPayback || !isPayAmountValid}
+              onClick={() => void handleConfirmDebtPayment()}
+            >
+              {submittingPayback
+                ? "Saving..."
+                : isPayAmountValid
+                  ? `Confirm ${formatTZS(parsedPayAmount)}`
+                  : "Confirm"}
+            </Button>
+          </>
+        }
+      >
+        {activeSettlement && (
+          <div className="space-y-2.5">
+            <Input
+              size="lg"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={activeSettlement.amount}
+              value={payAmountInput}
+              onValueChange={setPayAmountInput}
+              placeholder="Amount in TZS"
+            />
+            {activeSettlement.amount >= 1000 && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setPayAmountInput(String(activeSettlement.amount))}
+                  className="rounded-lg border border-stone-900/10 bg-[#F6F5F2] px-2.5 py-1 text-[11px] font-medium text-[#1C1C1E] hover:bg-stone-200/70 transition-colors cursor-pointer tabular-nums"
+                >
+                  Full ({formatTZS(activeSettlement.amount)})
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPayAmountInput(String(Math.round(activeSettlement.amount / 2)))
+                  }
+                  className="rounded-lg border border-stone-900/10 bg-[#F6F5F2] px-2.5 py-1 text-[11px] font-medium text-[#1C1C1E] hover:bg-stone-200/70 transition-colors cursor-pointer tabular-nums"
+                >
+                  Half ({formatTZS(Math.round(activeSettlement.amount / 2))})
+                </button>
+              </div>
+            )}
+            {isPayAmountValid ? (
+              <p className="text-xs text-[#52525B] tabular-nums">
+                {parsedPayAmount >= activeSettlement.amount
+                  ? `Clears the full balance with ${activeSettlement.from.profile.full_name.split(" ")[0]}.`
+                  : `Remaining after this payment: ${formatTZS(activeSettlement.amount - parsedPayAmount)}`}
+              </p>
+            ) : payAmountInput.trim() !== "" ? (
+              <p className="text-xs text-rose-700 tabular-nums">
+                Enter an amount between TZS 1 and {formatTZS(activeSettlement.amount)}.
+              </p>
+            ) : null}
+          </div>
+        )}
+      </Dialog>
+
       <Dialog
         open={confirmRemoveId !== null}
         dismissible={busyMemberId === null}

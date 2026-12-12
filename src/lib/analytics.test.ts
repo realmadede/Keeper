@@ -744,7 +744,81 @@ describe("computeWhoOwesWhom", () => {
     expect(transfers[0].from.user_id).toBe("u2");
     expect(transfers[0].to.user_id).toBe("u1");
     expect(transfers[0].amount).toBe(20000); // 30k - 10k net
+    expect(transfers[0].grossAmount).toBe(20000);
+    expect(transfers[0].paidAmount).toBe(0);
     expect(transfers[0].itemCount).toBe(2);
+  });
+
+  it("subtracts open partial debt payments and ignores already settled payments", () => {
+    const bills: RecurringBill[] = [
+      {
+        id: "b1",
+        household_id: "h1",
+        created_by: "u1",
+        title: "Electricity",
+        amount: 20000, // u1 paid -> u2 owes u1 10,000
+        pool_amount_used: 0,
+        category: "electricity_water",
+        due_day: 1,
+        last_paid_month: "2026-12",
+        paid_mode: "single",
+        paid_by: "u1",
+        settled_by: [],
+        created_at: "2026-12-01T00:00:00Z",
+      },
+    ];
+    const partial = computeWhoOwesWhom(MEMBERS, bills, [], [
+      {
+        id: "dp1",
+        household_id: "h1",
+        from_user_id: "u2",
+        to_user_id: "u1",
+        amount: 7000,
+        recorded_by: "u1",
+        settled_at: null,
+        created_at: "2026-12-10T10:00:00Z",
+      },
+      {
+        id: "dp-old",
+        household_id: "h1",
+        from_user_id: "u2",
+        to_user_id: "u1",
+        amount: 5000,
+        recorded_by: "u1",
+        settled_at: "2026-11-30T10:00:00Z",
+        created_at: "2026-11-29T10:00:00Z",
+      },
+    ]);
+    expect(partial).toHaveLength(1);
+    expect(partial[0].grossAmount).toBe(10000);
+    expect(partial[0].paidAmount).toBe(7000);
+    expect(partial[0].amount).toBe(3000);
+    expect(partial[0].payments).toHaveLength(1);
+
+    // Paying the remaining 3,000 clears the balance completely
+    const cleared = computeWhoOwesWhom(MEMBERS, bills, [], [
+      {
+        id: "dp1",
+        household_id: "h1",
+        from_user_id: "u2",
+        to_user_id: "u1",
+        amount: 7000,
+        recorded_by: "u1",
+        settled_at: null,
+        created_at: "2026-12-10T10:00:00Z",
+      },
+      {
+        id: "dp2",
+        household_id: "h1",
+        from_user_id: "u2",
+        to_user_id: "u1",
+        amount: 3000,
+        recorded_by: "u1",
+        settled_at: null,
+        created_at: "2026-12-12T10:00:00Z",
+      },
+    ]);
+    expect(cleared).toHaveLength(0);
   });
 
   it("computes monthly recap spending comparison and top category delta", () => {
