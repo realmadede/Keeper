@@ -1353,15 +1353,27 @@ create table if not exists public.debt_payments (
   from_user_id uuid not null references public.profiles(id) on delete cascade,
   to_user_id uuid not null references public.profiles(id) on delete cascade,
   amount integer not null check (amount > 0),
+  bill_id uuid references public.recurring_bills(id) on delete cascade,
+  need_id uuid references public.household_needs(id) on delete cascade,
+  source_date date,
   note text,
   recorded_by uuid not null references public.profiles(id) on delete cascade,
   settled_at timestamptz,
   created_at timestamptz not null default now(),
-  constraint debt_payments_distinct_users check (from_user_id <> to_user_id)
+  constraint debt_payments_distinct_users check (from_user_id <> to_user_id),
+  constraint debt_payments_one_source_check check (bill_id is null or need_id is null),
+  constraint debt_payments_source_date_check
+    check ((bill_id is null and need_id is null) or source_date is not null)
 );
 
 create index if not exists idx_debt_payments_household_created
   on public.debt_payments (household_id, created_at desc);
+create index if not exists idx_debt_payments_household_bill
+  on public.debt_payments (household_id, bill_id)
+  where bill_id is not null;
+create index if not exists idx_debt_payments_household_need
+  on public.debt_payments (household_id, need_id)
+  where need_id is not null;
 
 alter table public.debt_payments enable row level security;
 
@@ -1386,6 +1398,42 @@ create policy "Creditor can record debt payment"
     and recorded_by = (select auth.uid())
     and from_user_id <> to_user_id
     and amount > 0
+    and exists (
+      select 1
+      from public.household_members hm
+      where hm.household_id = debt_payments.household_id
+        and hm.user_id = debt_payments.from_user_id
+    )
+    and (
+      (bill_id is null and need_id is null)
+      or (
+        bill_id is not null
+        and exists (
+          select 1
+          from public.recurring_bills b
+          where b.id = debt_payments.bill_id
+            and b.household_id = debt_payments.household_id
+            and b.paid_mode = 'single'
+            and b.paid_by = debt_payments.to_user_id
+            and debt_payments.source_date = to_date(b.last_paid_month || '-01', 'YYYY-MM-DD')
+            and not (debt_payments.from_user_id = any(coalesce(b.settled_by, '{}'::uuid[])))
+        )
+      )
+      or (
+        need_id is not null
+        and exists (
+          select 1
+          from public.household_needs n
+          where n.id = debt_payments.need_id
+            and n.household_id = debt_payments.household_id
+            and n.is_bought
+            and n.paid_mode = 'single'
+            and n.paid_by = debt_payments.to_user_id
+            and debt_payments.source_date = coalesce(n.bought_at::date, n.created_at::date)
+            and not (debt_payments.from_user_id = any(coalesce(n.settled_by, '{}'::uuid[])))
+        )
+      )
+    )
   );
 
 drop policy if exists "Creditor can mark debt payments settled" on public.debt_payments;

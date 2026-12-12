@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Button, Dialog, Input } from "glisse";
 import {
   AlertTriangle,
   Bell,
@@ -13,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  getDebtItemPaymentStatus,
   getBillDueStatus,
   JS_DAY_SHORT,
   type WeeklySummary,
@@ -32,6 +34,7 @@ import {
   EXPENSE_CATEGORIES,
   type BillPaymentRecord,
   type BudgetSubTab,
+  type DebtPayment,
   type ExpenseCategoryId,
   type Household,
   type HouseholdMember,
@@ -60,6 +63,7 @@ interface BudgetViewProps {
   onChangeWeekStart: (day: number | null) => void;
   needs: HouseholdNeed[];
   bills: RecurringBill[];
+  debtPayments: DebtPayment[];
   billPayments: BillPaymentRecord[];
   onUpdateBudget: (weeklyBudget: number, memberShare: number) => Promise<void>;
   onUpdateOverspendPlan?: (plan: OverspendRecoveryPlan | null) => Promise<void>;
@@ -80,7 +84,15 @@ interface BudgetViewProps {
       boughtDateISO?: string | null;
     },
   ) => Promise<void>;
-  onToggleNeedMemberSettled: (needId: string, memberUserId: string) => Promise<void>;
+  onRecordDebtPayment: (input: {
+    fromUserId: string;
+    toUserId: string;
+    amount: number;
+    billIds: string[];
+    needIds: string[];
+    billId?: string;
+    needId?: string;
+  }) => Promise<{ fullySettled: boolean; remainingAfter: number }>;
   onToggleNeed: (id: string, isBought: boolean) => Promise<void>;
   onDeleteNeed: (id: string) => Promise<void>;
   onAddBill: (
@@ -101,7 +113,6 @@ interface BudgetViewProps {
     paidBy?: string | null,
     poolAmountUsed?: number,
   ) => Promise<void>;
-  onToggleBillMemberSettled: (billId: string, memberUserId: string) => Promise<void>;
   onDeleteBill: (id: string) => Promise<void>;
 }
 
@@ -129,6 +140,7 @@ export function BudgetView({
   onChangeWeekStart,
   needs,
   bills,
+  debtPayments,
   billPayments,
   onUpdateBudget,
   onUpdateOverspendPlan,
@@ -136,12 +148,11 @@ export function BudgetView({
   onSetWeeklyBoost,
   onAddNeed,
   onMarkNeedBought,
-  onToggleNeedMemberSettled,
+  onRecordDebtPayment,
   onToggleNeed,
   onDeleteNeed,
   onAddBill,
   onMarkBillPaid,
-  onToggleBillMemberSettled,
   onDeleteBill,
 }: BudgetViewProps) {
   // Pool budget form
@@ -211,6 +222,17 @@ export function BudgetView({
   const [editingUsePool, setEditingUsePool] = useState(false);
   const [editingPoolAmount, setEditingPoolAmount] = useState("");
   const [savingPaidBillId, setSavingPaidBillId] = useState<string | null>(null);
+  const [activePayback, setActivePayback] = useState<{
+    kind: "bill" | "need";
+    itemId: string;
+    itemTitle: string;
+    fromUserId: string;
+    toUserId: string;
+    remaining: number;
+    paidAmount: number;
+  } | null>(null);
+  const [paybackAmountInput, setPaybackAmountInput] = useState("");
+  const [savingPayback, setSavingPayback] = useState(false);
 
   // Optional weekly overspend recovery chooser (off by default)
   const [showOverspendChooser, setShowOverspendChooser] = useState(false);
@@ -654,6 +676,36 @@ export function BudgetView({
     if (st.isPaidThisMonth) settledBillsTotal += b.amount;
     else dueBillsTotal += b.amount;
   }
+
+  const parsedPaybackAmount = Math.round(
+    Number(paybackAmountInput.replace(/,/g, "").trim()),
+  );
+  const isPaybackAmountValid =
+    activePayback !== null &&
+    Number.isFinite(parsedPaybackAmount) &&
+    parsedPaybackAmount > 0 &&
+    parsedPaybackAmount <= activePayback.remaining;
+
+  const handleConfirmItemPayback = async () => {
+    if (!activePayback || !isPaybackAmountValid) return;
+    setSavingPayback(true);
+    try {
+      await onRecordDebtPayment({
+        fromUserId: activePayback.fromUserId,
+        toUserId: activePayback.toUserId,
+        amount: parsedPaybackAmount,
+        billIds: [],
+        needIds: [],
+        ...(activePayback.kind === "bill"
+          ? { billId: activePayback.itemId }
+          : { needId: activePayback.itemId }),
+      });
+      setActivePayback(null);
+      setPaybackAmountInput("");
+    } finally {
+      setSavingPayback(false);
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -1856,7 +1908,20 @@ export function BudgetView({
                 const settledSet = new Set(bill.settled_by ?? []);
                 const allOthersSettled =
                   otherMembers.length > 0 &&
-                  otherMembers.every((m) => settledSet.has(m.user_id));
+                  otherMembers.every((m) => {
+                    if (settledSet.has(m.user_id)) return true;
+                    return (
+                      getDebtItemPaymentStatus(
+                        "bill",
+                        bill.id,
+                        m.user_id,
+                        bill.paid_by ?? "",
+                        perMemberShare,
+                        debtPayments,
+                        `${bill.last_paid_month}-01`,
+                      ).remaining === 0
+                    );
+                  });
 
                 return (
                   <div key={bill.id} className="py-3 first:pt-1 last:pb-0 space-y-2">
@@ -1939,7 +2004,7 @@ export function BudgetView({
                                 {allOthersSettled
                                   ? `Everyone paid back ${payerFirstName}`
                                   : canMarkBillSettled
-                                    ? `Tap as each roommate pays ${formatTZS(perMemberShare)} back`
+                                    ? `Tap a name to record the amount paid · ${formatTZS(perMemberShare)} each`
                                     : `${formatTZS(perMemberShare)} each · only ${payerFirstName} confirms payback`}
                               </span>
                               {allOthersSettled ? (
@@ -1968,29 +2033,59 @@ export function BudgetView({
                             </div>
                             <div className="flex flex-wrap gap-1.5">
                               {otherMembers.map((m) => {
-                                const isSettled = settledSet.has(m.user_id);
+                                const paidBack = settledSet.has(m.user_id)
+                                  ? perMemberShare
+                                  : getDebtItemPaymentStatus(
+                                      "bill",
+                                      bill.id,
+                                      m.user_id,
+                                      bill.paid_by ?? "",
+                                      perMemberShare,
+                                      debtPayments,
+                                      `${bill.last_paid_month}-01`,
+                                    ).paidAmount;
+                                const remaining = Math.max(0, perMemberShare - paidBack);
+                                const isSettled = remaining === 0;
                                 const firstName = m.profile.full_name.split(" ")[0];
                                 return (
                                   <button
                                     key={m.user_id}
                                     type="button"
-                                    disabled={!canMarkBillSettled}
+                                    disabled={!canMarkBillSettled || isSettled}
                                     onClick={() => {
-                                      if (!canMarkBillSettled) return;
-                                      void onToggleBillMemberSettled(bill.id, m.user_id);
+                                      if (!canMarkBillSettled || isSettled || !bill.paid_by) return;
+                                      setActivePayback({
+                                        kind: "bill",
+                                        itemId: bill.id,
+                                        itemTitle: bill.title,
+                                        fromUserId: m.user_id,
+                                        toUserId: bill.paid_by,
+                                        remaining,
+                                        paidAmount: paidBack,
+                                      });
+                                      setPaybackAmountInput("");
                                     }}
                                     className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors ${
                                       isSettled
                                         ? "border-emerald-700/20 bg-emerald-50 text-emerald-700"
+                                        : paidBack > 0
+                                          ? "border-amber-700/20 bg-amber-50 text-amber-800"
                                         : "border-stone-900/10 bg-[#F6F5F2] text-[#52525B]"
                                     } ${
-                                      canMarkBillSettled
+                                      canMarkBillSettled && !isSettled
                                         ? "hover:border-stone-900/25 cursor-pointer"
                                         : "opacity-85 cursor-default"
                                     }`}
                                   >
                                     {isSettled && <Check className="h-3 w-3" strokeWidth={2.5} />}
-                                    <span>{firstName}</span>
+                                    <span>
+                                      {firstName}
+                                      {isSettled
+                                        ? " · paid"
+                                        : paidBack > 0
+                                          ? ` · ${formatTZS(paidBack)} paid · ${formatTZS(remaining)} left`
+                                          : ` · ${formatTZS(remaining)} left`}
+                                    </span>
                                   </button>
                                 );
                               })}
@@ -2071,7 +2166,20 @@ export function BudgetView({
                           isAdmin: isCurrentUserAdmin,
                         });
                         if (!billDelPerm.allowed) return null;
-                        const unsettledTotal = billDelPerm.unsettledCount * perMemberShare;
+                        const unsettledTotal = otherMembers.reduce((sum, member) => {
+                          const paidBack = settledSet.has(member.user_id)
+                            ? perMemberShare
+                            : getDebtItemPaymentStatus(
+                                "bill",
+                                bill.id,
+                                member.user_id,
+                                bill.paid_by ?? "",
+                                perMemberShare,
+                                debtPayments,
+                                `${bill.last_paid_month}-01`,
+                              ).paidAmount;
+                          return sum + Math.max(0, perMemberShare - paidBack);
+                        }, 0);
                         return (
                           <button
                             type="button"
@@ -2715,7 +2823,20 @@ export function BudgetView({
                       const settledSet = new Set(item.settled_by ?? []);
                       const allOthersSettled =
                         otherMembers.length > 0 &&
-                        otherMembers.every((m) => settledSet.has(m.user_id));
+                        otherMembers.every((m) => {
+                          if (settledSet.has(m.user_id)) return true;
+                          return (
+                            getDebtItemPaymentStatus(
+                              "need",
+                              item.id,
+                              m.user_id,
+                              item.paid_by ?? "",
+                              perMember,
+                              debtPayments,
+                              (item.bought_at || item.created_at || "").slice(0, 10),
+                            ).remaining === 0
+                          );
+                        });
                       const boughtDateLabel = formatTimestampDate(item.bought_at || item.created_at);
 
                       return (
@@ -2770,7 +2891,20 @@ export function BudgetView({
                                 isAdmin: isCurrentUserAdmin,
                               });
                               if (!needDelPerm.allowed) return null;
-                              const unsettledTotal = needDelPerm.unsettledCount * perMember;
+                              const unsettledTotal = otherMembers.reduce((sum, member) => {
+                                const paidBack = settledSet.has(member.user_id)
+                                  ? perMember
+                                  : getDebtItemPaymentStatus(
+                                      "need",
+                                      item.id,
+                                      member.user_id,
+                                      item.paid_by ?? "",
+                                      perMember,
+                                      debtPayments,
+                                      (item.bought_at || item.created_at || "").slice(0, 10),
+                                    ).paidAmount;
+                                return sum + Math.max(0, perMember - paidBack);
+                              }, 0);
                               return (
                                 <button
                                   type="button"
@@ -2817,7 +2951,7 @@ export function BudgetView({
                                       {allOthersSettled
                                         ? `Everyone paid back ${buyerFirstName}`
                                         : canMarkNeedSettled
-                                          ? `Tap as each roommate pays ${formatTZS(perMember)} back`
+                                          ? `Tap a name to record the amount paid · ${formatTZS(perMember)} each`
                                           : `${formatTZS(perMember)} each · only ${buyerFirstName} confirms payback`}
                                     </span>
                                     {allOthersSettled && (
@@ -2828,23 +2962,46 @@ export function BudgetView({
                                   </div>
                                   <div className="flex flex-wrap gap-1.5">
                                     {otherMembers.map((m) => {
-                                      const isSettled = settledSet.has(m.user_id);
+                                      const paidBack = settledSet.has(m.user_id)
+                                        ? perMember
+                                        : getDebtItemPaymentStatus(
+                                            "need",
+                                            item.id,
+                                            m.user_id,
+                                            item.paid_by ?? "",
+                                            perMember,
+                                            debtPayments,
+                                            (item.bought_at || item.created_at || "").slice(0, 10),
+                                          ).paidAmount;
+                                      const remaining = Math.max(0, perMember - paidBack);
+                                      const isSettled = remaining === 0;
                                       const firstName = m.profile.full_name.split(" ")[0];
                                       return (
                                         <button
                                           key={m.user_id}
                                           type="button"
-                                          disabled={!canMarkNeedSettled}
+                                          disabled={!canMarkNeedSettled || isSettled}
                                           onClick={() => {
-                                            if (!canMarkNeedSettled) return;
-                                            void onToggleNeedMemberSettled(item.id, m.user_id);
+                                            if (!canMarkNeedSettled || isSettled || !item.paid_by) return;
+                                            setActivePayback({
+                                              kind: "need",
+                                              itemId: item.id,
+                                              itemTitle: item.title,
+                                              fromUserId: m.user_id,
+                                              toUserId: item.paid_by,
+                                              remaining,
+                                              paidAmount: paidBack,
+                                            });
+                                            setPaybackAmountInput("");
                                           }}
                                           className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors ${
                                             isSettled
                                               ? "border-emerald-700/20 bg-emerald-50 text-emerald-700"
+                                              : paidBack > 0
+                                                ? "border-amber-700/20 bg-amber-50 text-amber-800"
                                               : "border-stone-900/10 bg-[#F6F5F2] text-[#52525B]"
                                           } ${
-                                            canMarkNeedSettled
+                                            canMarkNeedSettled && !isSettled
                                               ? "hover:border-stone-900/25 cursor-pointer"
                                               : "opacity-85 cursor-default"
                                           }`}
@@ -2852,7 +3009,14 @@ export function BudgetView({
                                           {isSettled && (
                                             <Check className="h-3 w-3" strokeWidth={2.5} />
                                           )}
-                                          <span>{firstName}</span>
+                                          <span>
+                                            {firstName}
+                                            {isSettled
+                                              ? " · paid"
+                                              : paidBack > 0
+                                                ? ` · ${formatTZS(paidBack)} paid · ${formatTZS(remaining)} left`
+                                                : ` · ${formatTZS(remaining)} left`}
+                                          </span>
                                         </button>
                                       );
                                     })}
@@ -2870,6 +3034,88 @@ export function BudgetView({
           )}
         </section>
       )}
+
+      <Dialog
+        open={activePayback !== null}
+        dismissible={!savingPayback}
+        onOpenChange={(next) => {
+          if (!next && !savingPayback) {
+            setActivePayback(null);
+            setPaybackAmountInput("");
+          }
+        }}
+        title={activePayback ? `Record payback for ${activePayback.itemTitle}` : "Record payback"}
+        description={
+          activePayback
+            ? `${members.find((member) => member.user_id === activePayback.fromUserId)?.profile.full_name.split(" ")[0] ?? "Roommate"} owes ${formatTZS(activePayback.remaining)} to ${
+                members.find((member) => member.user_id === activePayback.toUserId)?.profile.full_name.split(" ")[0] ?? "the payer"
+              } for this item${
+                activePayback.paidAmount > 0
+                  ? ` (${formatTZS(activePayback.paidAmount)} already paid)`
+                  : ""
+              }. Enter the amount received.`
+            : undefined
+        }
+        actions={
+          <>
+            <Button
+              size="lg"
+              disabled={savingPayback}
+              onClick={() => {
+                setActivePayback(null);
+                setPaybackAmountInput("");
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              size="lg"
+              variant="filled"
+              disabled={savingPayback || !isPaybackAmountValid}
+              onClick={() => void handleConfirmItemPayback()}
+            >
+              {savingPayback
+                ? "Saving..."
+                : isPaybackAmountValid
+                  ? `Confirm ${formatTZS(parsedPaybackAmount)}`
+                  : "Confirm"}
+            </Button>
+          </>
+        }
+      >
+        {activePayback && (
+          <div className="space-y-2.5">
+            <Input
+              size="lg"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={activePayback.remaining}
+              value={paybackAmountInput}
+              onValueChange={setPaybackAmountInput}
+              placeholder="Amount in TZS"
+            />
+            <button
+              type="button"
+              onClick={() => setPaybackAmountInput(String(activePayback.remaining))}
+              className="rounded-lg border border-stone-900/10 bg-[#F6F5F2] px-2.5 py-1 text-[11px] font-medium text-[#1C1C1E] hover:bg-stone-200/70 transition-colors cursor-pointer tabular-nums"
+            >
+              Full ({formatTZS(activePayback.remaining)})
+            </button>
+            {isPaybackAmountValid ? (
+              <p className="text-xs text-[#52525B] tabular-nums">
+                {parsedPaybackAmount >= activePayback.remaining
+                  ? "Settles this item share."
+                  : `Remaining on this item: ${formatTZS(activePayback.remaining - parsedPaybackAmount)}`}
+              </p>
+            ) : paybackAmountInput.trim() !== "" ? (
+              <p className="text-xs text-rose-700 tabular-nums">
+                Enter an amount between TZS 1 and {formatTZS(activePayback.remaining)}.
+              </p>
+            ) : null}
+          </div>
+        )}
+      </Dialog>
 
       <ConfirmDeleteModal
         open={Boolean(pendingDelete)}

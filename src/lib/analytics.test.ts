@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  allocateDebtPayment,
   computeFrequentExpenses,
   computeMemberTotals,
   computeMonthlyRecap,
@@ -12,7 +13,7 @@ import {
 } from "./analytics";
 import { shouldLockAfterBackground } from "../components/PinLockScreen";
 import { formatCompactTZS, formatTZS } from "./format";
-import type { HouseholdMember, HouseholdNeed, RecurringBill, Transaction } from "../types";
+import type { DebtPayment, HouseholdMember, HouseholdNeed, RecurringBill, Transaction } from "../types";
 
 const REF_DATE = new Date(2026, 10, 19); // Thursday Nov 19, 2026
 
@@ -701,9 +702,105 @@ describe("computeMemberTotals", () => {
     expect(neema.totalPaid).toBe(45000);
     expect(neema.netPayback).toBe(10000); // owed 10,000 back
   });
+
+  it("counts source-linked partial paybacks in member totals and remaining balances", () => {
+    const bills: RecurringBill[] = [
+      {
+        id: "b-partial",
+        household_id: "h1",
+        created_by: "u2",
+        title: "Internet",
+        amount: 20000,
+        pool_amount_used: 0,
+        category: "wifi_internet",
+        due_day: 1,
+        last_paid_month: "2026-12",
+        paid_mode: "single",
+        paid_by: "u2",
+        settled_by: [],
+        created_at: "2026-12-01T00:00:00Z",
+      },
+    ];
+    const payments: DebtPayment[] = [
+      {
+        id: "dp-partial",
+        household_id: "h1",
+        from_user_id: "u1",
+        to_user_id: "u2",
+        amount: 2000,
+        bill_id: "b-partial",
+        source_date: "2026-12-01",
+        recorded_by: "u2",
+        created_at: "2026-12-10T00:00:00Z",
+      },
+      {
+        id: "dp-old-cycle",
+        household_id: "h1",
+        from_user_id: "u1",
+        to_user_id: "u2",
+        amount: 5000,
+        bill_id: "b-partial",
+        source_date: "2026-11-01",
+        recorded_by: "u2",
+        created_at: "2026-11-10T00:00:00Z",
+      },
+    ];
+
+    const totals = computeMemberTotals(MEMBERS, [], bills, [], "all_time", REF_DATE, payments);
+    const amani = totals.find((item) => item.member.user_id === "u1")!;
+    const neema = totals.find((item) => item.member.user_id === "u2")!;
+    const settlement = computeWhoOwesWhom(MEMBERS, bills, [], payments)[0];
+
+    expect(settlement.amount).toBe(8000);
+    expect(settlement.paidAmount).toBe(2000);
+    expect(amani.billsPaid).toBe(2000);
+    expect(amani.netPayback).toBe(-8000);
+    expect(neema.billsPaid).toBe(18000);
+    expect(neema.netPayback).toBe(8000);
+  });
 });
 
 describe("computeWhoOwesWhom", () => {
+  it("allocates pairwise payments to the oldest debt items first", () => {
+    expect(
+      allocateDebtPayment(
+        600,
+        [
+          {
+            billId: "bill-old",
+            sourceDate: "2026-10-01",
+            fromUserId: "u1",
+            toUserId: "u2",
+            grossAmount: 400,
+            sortDate: "2026-10-01",
+          },
+          {
+            needId: "need-new",
+            sourceDate: "2026-11-01",
+            fromUserId: "u1",
+            toUserId: "u2",
+            grossAmount: 500,
+            sortDate: "2026-11-01",
+          },
+        ],
+        [],
+      ),
+    ).toEqual([
+      {
+        billId: "bill-old",
+        needId: undefined,
+        sourceDate: "2026-10-01",
+        amount: 400,
+      },
+      {
+        billId: undefined,
+        needId: "need-new",
+        sourceDate: "2026-11-01",
+        amount: 200,
+      },
+    ]);
+  });
+
   it("nets opposing 1-member bill and need debts into a single roommate transfer", () => {
     const bills: RecurringBill[] = [
       {
@@ -819,6 +916,42 @@ describe("computeWhoOwesWhom", () => {
       },
     ]);
     expect(cleared).toHaveLength(0);
+  });
+
+  it("does not turn a legacy pair payment into a debt in the opposite direction", () => {
+    const bills: RecurringBill[] = [
+      {
+        id: "b-direction",
+        household_id: "h1",
+        created_by: "u1",
+        title: "Electricity",
+        amount: 20000,
+        pool_amount_used: 0,
+        category: "electricity_water",
+        due_day: 1,
+        last_paid_month: "2026-12",
+        paid_mode: "single",
+        paid_by: "u1",
+        settled_by: [],
+        created_at: "2026-12-01T00:00:00Z",
+      },
+    ];
+    const transfers = computeWhoOwesWhom(MEMBERS, bills, [], [
+      {
+        id: "dp-opposite",
+        household_id: "h1",
+        from_user_id: "u1",
+        to_user_id: "u2",
+        amount: 15000,
+        recorded_by: "u2",
+        created_at: "2026-12-10T00:00:00Z",
+      },
+    ]);
+
+    expect(transfers).toHaveLength(1);
+    expect(transfers[0].from.user_id).toBe("u2");
+    expect(transfers[0].to.user_id).toBe("u1");
+    expect(transfers[0].amount).toBe(10000);
   });
 
   it("computes monthly recap spending comparison and top category delta", () => {

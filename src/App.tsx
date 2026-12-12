@@ -1208,6 +1208,7 @@ export function App() {
                   onChangeWeekStart={handleChangeWeekStart}
                   needs={store.needs}
                   bills={store.bills}
+                  debtPayments={store.debtPayments}
                   billPayments={store.billPayments}
                   onUpdateBudget={store.updateBudget}
                   onUpdateOverspendPlan={async (plan) => {
@@ -1238,7 +1239,15 @@ export function App() {
                     await store.markNeedBought(id, options);
                     showToast("Marked as bought");
                   }}
-                  onToggleNeedMemberSettled={store.toggleNeedMemberSettled}
+                  onRecordDebtPayment={async (input) => {
+                    const res = await store.recordDebtPayment(input);
+                    showToast(
+                      res.fullySettled
+                        ? "Debt item settled in full"
+                        : `Confirmed ${formatTZS(input.amount)} · ${formatTZS(res.remainingAfter)} left`,
+                    );
+                    return res;
+                  }}
                   onToggleNeed={store.toggleNeed}
                   onDeleteNeed={async (id) => {
                     await store.deleteNeed(id);
@@ -1272,7 +1281,6 @@ export function App() {
                     await store.markBillPaid(id, paidDateISO, paidMode, paidBy, poolAmountUsed);
                     showToast("Bill payment saved");
                   }}
-                  onToggleBillMemberSettled={store.toggleBillMemberSettled}
                   onDeleteBill={async (id) => {
                     await store.deleteBill(id);
                     showToast("Bill removed");

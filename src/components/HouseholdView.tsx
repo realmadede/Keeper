@@ -56,7 +56,6 @@ interface HouseholdViewProps {
     fromUserId: string;
     toUserId: string;
     amount: number;
-    remainingBefore: number;
     billIds: string[];
     needIds: string[];
   }) => Promise<void>;
@@ -95,8 +94,8 @@ export function HouseholdView({
   const [submittingPayback, setSubmittingPayback] = useState(false);
 
   const memberTotals = useMemo(
-    () => computeMemberTotals(members, transactions, bills, needs, totalsScope),
-    [bills, members, needs, totalsScope, transactions],
+    () => computeMemberTotals(members, transactions, bills, needs, totalsScope, undefined, debtPayments),
+    [bills, debtPayments, members, needs, totalsScope, transactions],
   );
 
   const settlements = useMemo(
@@ -119,7 +118,6 @@ export function HouseholdView({
         fromUserId: activeSettlement.from.user_id,
         toUserId: activeSettlement.to.user_id,
         amount: parsedPayAmount,
-        remainingBefore: activeSettlement.amount,
         billIds: activeSettlement.billIds,
         needIds: activeSettlement.needIds,
       });
