@@ -130,6 +130,8 @@ Open `http://localhost:5173` and click **Preview demo household**. Demo data is 
 
 Keeper's standalone Android app lives on the [`Android`](https://github.com/realmadede/Keeper/tree/Android) branch and publishes signed release APKs to the `android-latest` GitHub Release whenever changes are pushed to `Android`.
 
+**Why the source looks like a website:** Keeper uses the same React/TypeScript UI on the web and Android. Vite builds the `src/` code into web assets, and Capacitor packages those assets inside the Android project and displays them in a native Android WebView. Android-specific Java plugins and Gradle configuration provide native features and produce the APK. So the APK is a real installable Android app with a web-based UI, not a separate set of Java/Kotlin screens.
+
 - **Native Plugins**: `AppUpdaterPlugin.java` (in-app APK download & install), `PdfExporterPlugin.java` (Downloads + Share sheet), and `QrScannerPlugin.java` (Google ML Kit QR scanner).
 - **Required GitHub Actions Secrets**: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, and `GOOGLE_SERVICES_JSON_B64` (for FCM remote push).
 - **Local Android Build**:
