@@ -44,7 +44,9 @@ jobs:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
           VITE_APP_VERSION: ${{ env.APP_VERSION }}
-        run: npm run build
+        run: |
+          npm run build
+          (cd dist && zip -r ../keeper-web.zip .)
 
       - name: Configure Firebase google-services.json (if secret set)
         env:
@@ -96,8 +98,8 @@ jobs:
           fi
           NOTES="$(printf '### What'\''s new\n%s\n\nBuild type: %s\n' "$CHANGELOG" "$BUILD_TYPE")"
           if gh release view android-latest >/dev/null 2>&1; then
-            gh release upload android-latest Keeper.apk --clobber
+            gh release upload android-latest Keeper.apk keeper-web.zip --clobber
             gh release edit android-latest --title "$TITLE" --notes "$NOTES" --latest
           else
-            gh release create android-latest Keeper.apk --title "$TITLE" --notes "$NOTES" --latest
+            gh release create android-latest Keeper.apk keeper-web.zip --title "$TITLE" --notes "$NOTES" --latest
           fi

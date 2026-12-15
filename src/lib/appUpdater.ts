@@ -1,11 +1,14 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
+import { CapacitorUpdater } from "@capgo/capacitor-updater";
 
 export const APP_VERSION =
-  (import.meta.env.VITE_APP_VERSION as string | undefined) || "1.5.9";
+  (import.meta.env.VITE_APP_VERSION as string | undefined) || "1.6.0";
 export const RELEASES_API_URL =
   "https://api.github.com/repos/realmadede/Keeper/releases/latest";
 export const ANDROID_APK_URL =
   "https://github.com/realmadede/Keeper/releases/latest/download/Keeper.apk";
+export const WEB_BUNDLE_URL =
+  "https://github.com/realmadede/Keeper/releases/latest/download/keeper-web.zip";
 
 const DISMISSED_UPDATE_KEY = "keeper_dismissed_update_v1";
 const WELCOMED_VERSION_KEY = "keeper_welcomed_version_v1";
@@ -16,6 +19,7 @@ export interface UpdateReleaseInfo {
   hasUpdate: boolean;
   changelog: string[];
   downloadUrl: string;
+  webBundleUrl?: string | null;
 }
 
 export interface DownloadProgressEvent {
@@ -142,7 +146,9 @@ export async function checkLatestRelease(): Promise<UpdateReleaseInfo> {
   const match = (data.name ?? data.tag_name ?? "").match(/v?(\d+\.\d+\.\d+)/i);
   const latestVersion = match ? match[1] : APP_VERSION;
   const apkAsset = data.assets?.find((a) => a.name?.toLowerCase().endsWith(".apk"));
+  const zipAsset = data.assets?.find((a) => a.name?.toLowerCase().endsWith(".zip"));
   const downloadUrl = apkAsset?.browser_download_url || ANDROID_APK_URL;
+  const webBundleUrl = zipAsset?.browser_download_url || null;
   const changelog = parseReleaseChangelog(data.body);
 
   return {
@@ -150,11 +156,52 @@ export async function checkLatestRelease(): Promise<UpdateReleaseInfo> {
     hasUpdate: compareSemver(latestVersion, APP_VERSION) > 0,
     changelog,
     downloadUrl,
+    webBundleUrl,
   };
 }
 
 export function isNativeAndroidUpdaterAvailable(): boolean {
   return Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android";
+}
+
+/**
+ * Signals to @capgo/capacitor-updater that the current web bundle booted cleanly
+ * so it is locked in and won't roll back on next launch.
+ */
+export function notifyOtaAppReady(): void {
+  if (!isNativeAndroidUpdaterAvailable()) return;
+  void CapacitorUpdater.notifyAppReady().catch(() => {});
+}
+
+/**
+ * Downloads the lightweight OTA web bundle zip and switches to it immediately
+ * without triggering an Android APK reinstall popup.
+ */
+export async function applyOtaWebUpdate(
+  url: string,
+  version: string,
+  onProgress: (event: DownloadProgressEvent) => void,
+): Promise<void> {
+  if (!isNativeAndroidUpdaterAvailable()) {
+    throw new Error("OTA updater is only available on native Android.");
+  }
+  let listener: PluginListenerHandle | null = null;
+  try {
+    listener = await CapacitorUpdater.addListener("download", (event) => {
+      onProgress({
+        percent: Math.max(0, Math.min(100, Math.round(event.percent ?? 0))),
+        downloadedBytes: 0,
+        totalBytes: 0,
+      });
+    });
+    const bundle = await CapacitorUpdater.download({ url, version });
+    onProgress({ percent: 100, downloadedBytes: 0, totalBytes: 0 });
+    await CapacitorUpdater.set({ id: bundle.id });
+  } finally {
+    if (listener) {
+      await listener.remove().catch(() => {});
+    }
+  }
 }
 
 export async function downloadAndInstallNativeUpdate(

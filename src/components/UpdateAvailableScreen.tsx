@@ -10,11 +10,14 @@ import {
   Settings,
 } from "lucide-react";
 import {
+  applyOtaWebUpdate,
   canInstallPackages,
   downloadAndInstallNativeUpdate,
   formatBytesMB,
   installCachedApk,
+  isNativeAndroidUpdaterAvailable,
   openInstallPermissionSettings,
+  WEB_BUNDLE_URL,
   type DownloadProgressEvent,
 } from "../lib/appUpdater";
 import { KeeperLogo } from "./KeeperLogo";
@@ -23,6 +26,7 @@ interface UpdateAvailableScreenProps {
   latestVersion: string;
   changelog: string[];
   downloadUrl: string;
+  webBundleUrl?: string | null;
   isForced?: boolean;
   onDismiss?: () => void;
 }
@@ -38,6 +42,7 @@ export function UpdateAvailableScreen({
   latestVersion,
   changelog,
   downloadUrl,
+  webBundleUrl = WEB_BUNDLE_URL,
   isForced = false,
   onDismiss,
 }: UpdateAvailableScreenProps) {
@@ -79,6 +84,19 @@ export function UpdateAvailableScreen({
     setStage("downloading");
     setProgress({ percent: 0, downloadedBytes: 0, totalBytes: 0 });
     try {
+      // Try lightweight OTA web bundle update first (~300 KB, zero APK install prompt).
+      // Falls back automatically to full Keeper.apk if the zip asset isn't available.
+      if (isNativeAndroidUpdaterAvailable() && webBundleUrl) {
+        try {
+          await applyOtaWebUpdate(webBundleUrl, latestVersion, (ev) => {
+            setProgress(ev);
+          });
+          setStage("installing");
+          return;
+        } catch {
+          setProgress({ percent: 0, downloadedBytes: 0, totalBytes: 0 });
+        }
+      }
       const status = await downloadAndInstallNativeUpdate(downloadUrl, (ev) => {
         setProgress(ev);
       });

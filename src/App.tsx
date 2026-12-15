@@ -1079,6 +1079,7 @@ export function App() {
         latestVersion={softUpdate.latestVersion}
         changelog={softUpdate.changelog}
         downloadUrl={softUpdate.downloadUrl}
+        webBundleUrl={softUpdate.webBundleUrl}
         onDismiss={() => {
           dismissUpdateVersion(softUpdate.latestVersion);
           setSoftUpdate(null);

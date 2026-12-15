@@ -1,2 +1,2 @@
-- Updated typography across the app to Plus Jakarta Sans.
-- Improved input width sizing inside compact rows.
+- Fast over-the-air (OTA) updates: future UI and bugfix updates download in seconds without reinstalling the APK.
+- Automatic rollback protection and full APK fallback when native plugins change.
