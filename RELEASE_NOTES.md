@@ -1,1 +1,2 @@
-- Soft updates now download silently in the background while you keep using Keeper, showing a compact Restart banner once ready.
+- Cleaner, smoother look across Keeper.
+- Faster background updates with no interruption.

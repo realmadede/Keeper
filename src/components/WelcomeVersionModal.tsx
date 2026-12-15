@@ -1,4 +1,4 @@
-import { Modal } from "glisse";
+import { Button, Modal } from "glisse";
 import { CheckCircle2, ShieldCheck, Sparkles, Wifi } from "lucide-react";
 import { APP_VERSION } from "../lib/appUpdater";
 import { KeeperLogo } from "./KeeperLogo";
@@ -58,13 +58,14 @@ export function WelcomeVersionModal({
           </div>
         </div>
 
-        <button
-          type="button"
+        <Button
+          variant="filled"
+          size="lg"
           onClick={onContinue}
-          className="flex h-11 w-full items-center justify-center rounded-full bg-[#1C1C1E] px-5 text-sm font-semibold text-white shadow-[0_8px_20px_rgba(28,28,30,0.15)] hover:bg-[#2C2C30] transition-colors cursor-pointer"
+          className="w-full !outline-none"
         >
           {isUpgrade ? "Continue" : "Start using Keeper"}
-        </button>
+        </Button>
       </div>
     </Modal>
   );
