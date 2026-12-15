@@ -31,6 +31,8 @@ interface LedgerViewProps {
   members?: HouseholdMember[];
   currentUserId: string;
   newTransactionIds?: Set<string>;
+  externalQuery?: string;
+  onExternalQueryChange?: (value: string) => void;
   onEdit: (tx: Transaction) => void;
   onDelete: (id: string) => Promise<void>;
   onExportPdf: (exportedTransactions: Transaction[], filterLabel: string) => Promise<void>;
@@ -43,12 +45,19 @@ export function LedgerView({
   members = [],
   currentUserId,
   newTransactionIds,
+  externalQuery,
+  onExternalQueryChange,
   onEdit,
   onDelete,
   onExportPdf,
   onOpenVerifyPdf,
 }: LedgerViewProps) {
-  const [query, setQuery] = useState("");
+  const [internalQuery, setInternalQuery] = useState("");
+  const query = externalQuery ?? internalQuery;
+  const setQuery = (v: string) => {
+    setInternalQuery(v);
+    onExternalQueryChange?.(v);
+  };
   const [filter, setFilter] = useState<"all" | "contribution" | "expense">("all");
   const [categoryFilter, setCategoryFilter] = useState<"all" | ExpenseCategoryId>("all");
   const [memberFilter, setMemberFilter] = useState<string>("all");
@@ -164,35 +173,41 @@ export function LedgerView({
   return (
     <div className="space-y-4">
       <div className="space-y-2.5">
-        <SearchField
-          size="lg"
-          placeholder="Search ledger"
-          value={query}
-          onValueChange={(v) => {
-            setQuery(v);
-            setVisibleCount(PAGE_SIZE);
-          }}
-        />
-        <SoftSegmented
-          value={filter}
-          onValueChange={(v) => {
-            const next = v as "all" | "contribution" | "expense";
-            setFilter(next);
-            if (next === "contribution") setCategoryFilter("all");
-            setVisibleCount(PAGE_SIZE);
-          }}
-          items={[
-            { value: "all", label: "All" },
-            { value: "contribution", label: "Pooled" },
-            { value: "expense", label: "Expenses" },
-          ]}
-        />
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 lg:items-center">
+          <div className="lg:col-span-7">
+            <SearchField
+              size="lg"
+              placeholder="Search ledger"
+              value={query}
+              onValueChange={(v) => {
+                setQuery(v);
+                setVisibleCount(PAGE_SIZE);
+              }}
+            />
+          </div>
+          <div className="lg:col-span-5">
+            <SoftSegmented
+              value={filter}
+              onValueChange={(v) => {
+                const next = v as "all" | "contribution" | "expense";
+                setFilter(next);
+                if (next === "contribution") setCategoryFilter("all");
+                setVisibleCount(PAGE_SIZE);
+              }}
+              items={[
+                { value: "all", label: "All" },
+                { value: "contribution", label: "Pooled" },
+                { value: "expense", label: "Expenses" },
+              ]}
+            />
+          </div>
+        </div>
 
         {/* Roommate Filter Chips */}
         {members.length > 0 && (
           <div
             data-no-tab-swipe
-            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar -mx-4 px-4 pb-0.5"
+            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar -mx-4 px-4 lg:mx-0 lg:px-0 lg:flex-wrap pb-0.5"
           >
             <button
               type="button"

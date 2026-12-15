@@ -73,6 +73,7 @@
   --lg-ring: rgba(198, 168, 124, 0.55);
 
   --lg-glass: rgba(255, 255, 255, 0.8);
+  --lg-sidebar-glass: rgba(242, 240, 235, 0.82);
   --lg-glass-active: rgba(239, 236, 230, 0.9);
   --lg-edge: rgba(28, 28, 30, 0.09);
   --lg-drop: rgba(28, 28, 30, 0.06);

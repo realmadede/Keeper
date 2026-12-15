@@ -1,5 +1,14 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type TouchEvent } from "react";
-import { Glass, Menu, Toolbar, type MenuEntry } from "glisse";
+import {
+  Button,
+  Glass,
+  Menu,
+  SidebarInset,
+  SidebarProvider,
+  Toolbar,
+  ToolbarTitle,
+  type MenuEntry,
+} from "glisse";
 import {
   AlertTriangle,
   Award,
@@ -27,6 +36,7 @@ import { LoadingSkeleton } from "./components/LoadingSkeleton";
 import { MonthlyRecapCard } from "./components/MonthlyRecapCard";
 import { TransactionList } from "./components/TransactionList";
 import { WeeklyBarChart } from "./components/WeeklyBarChart";
+import { WebSidebar } from "./components/WebSidebar";
 import { WelcomeScreen } from "./components/WelcomeScreen";
 
 // Lazy-load non-home tabs and modals so Home renders instantly with zero chart skeletons
@@ -171,6 +181,7 @@ export function App() {
   const [verifyModalOpen, setVerifyModalOpen] = useState(false);
   const [verifyInitialCode, setVerifyInitialCode] = useState<string | null>(null);
   const [inboxOpen, setInboxOpen] = useState(false);
+  const [sidebarSearchQuery, setSidebarSearchQuery] = useState("");
   const [inboxLastReadAt, setInboxLastReadAt] = useState<number>(0);
   const [authView, setAuthView] = useState<"welcome" | "signin" | "signup">(
     pendingJoinCode ? "signup" : pendingVerifyCode ? "signin" : "welcome",
@@ -829,148 +840,238 @@ export function App() {
   const isBrandNewHouse = store.transactions.length === 0;
 
   return (
-    <div className="h-dvh overflow-hidden flex flex-col">
-      <div className="mx-auto flex h-full w-full max-w-[440px] flex-col">
-        {/* Anchored Phone Top Bar with iOS notch safe-area support */}
-        <header className="shrink-0 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            {activeTab === "overview" ? (
-              <KeeperLogo size={36} className="shrink-0 drop-shadow-xs" />
-            ) : (
-              <button
-                type="button"
-                aria-label="Back to overview"
-                onClick={() => handleSelectTab("overview")}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-[#1C1C1E] border border-stone-900/[0.08] hover:bg-stone-50 transition-colors cursor-pointer"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-            )}
-            <div className="min-w-0">
-              <h1 className="truncate text-base font-semibold tracking-tight text-[#1C1C1E] leading-tight">
-                {TAB_TITLES[activeTab]}
-              </h1>
-              <p className="truncate text-xs text-[#52525B]">
-                {store.household.name} · {periodWindow.monthLabel}
-              </p>
-            </div>
-          </div>
+    <SidebarProvider breakpoint={1024} className="h-dvh overflow-hidden bg-[#F6F5F2]">
+      <WebSidebar
+        activeTab={activeTab}
+        onSelectTab={handleSelectTab}
+        onOpenAdd={() => handleOpenAdd("expense")}
+        onOpenInbox={() => setInboxOpen(true)}
+        onOpenVerify={() => {
+          setVerifyInitialCode(null);
+          setVerifyModalOpen(true);
+        }}
+        searchQuery={sidebarSearchQuery}
+        onSearchChange={setSidebarSearchQuery}
+        household={store.household}
+        profile={store.profile}
+        memberCount={store.members.length}
+        transactionCount={store.transactions.length}
+        pendingCount={dueSoonBillsCount + pendingNeedsCount}
+        unreadCount={inbox.unreadCount}
+        isOffline={isOffline}
+        realtimeConnected={store.realtimeConnected}
+      />
 
-          {/* Notifications Inbox + Manual Sync + Weekly/Monthly Period Switcher */}
-          <Toolbar
-            className="shrink-0"
-            items={[
-              [
-                {
-                  label:
-                    inbox.unreadCount > 0
-                      ? `Notifications (${inbox.unreadCount} unread)`
-                      : "Notifications",
-                  icon: (
-                    <span className="relative flex">
-                      <Bell className="h-3.5 w-3.5" />
-                      {inbox.unreadCount > 0 && (
-                        <span className="pointer-events-none absolute -top-2 -right-2 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#1C1C1E] px-1 text-[10px] font-semibold text-white tabular-nums">
-                          {inbox.unreadCount > 9 ? "9+" : inbox.unreadCount}
-                        </span>
-                      )}
-                    </span>
-                  ),
-                  onSelect: () => setInboxOpen(true),
-                },
-                ...(!store.isDemoMode
-                  ? [
-                      {
-                        label: "Sync household now",
-                        icon: (
-                          <RotateCw
-                            className={`h-3.5 w-3.5 ${store.refreshing ? "animate-spin" : ""}`}
-                          />
-                        ),
-                        disabled: store.refreshing,
-                        onSelect: () => void handleManualSync(),
-                      },
-                    ]
-                  : []),
-              ],
-              <Glass className="max-w-[96px] truncate rounded-xl px-2.5 py-1 text-xs font-medium text-[#1C1C1E]">
-                {periodWindow.label}
-              </Glass>,
-              <Menu
-                aria-label="Select period"
-                align="end"
-                icon={<Calendar className="h-4 w-4 text-[#1C1C1E]" />}
-                items={periodMenuItems}
-              />,
-            ]}
-          />
-        </header>
-
-        {isOffline && (
-          <div className="mx-4 mb-2 shrink-0 flex items-center gap-2 rounded-xl border border-stone-900/10 bg-white px-3.5 py-2 text-xs font-medium text-[#8F703F]">
-            <WifiOff className="h-3.5 w-3.5 shrink-0" />
-            <span>Offline — new entries are saved locally and sync when back online</span>
-          </div>
-        )}
-
-        {store.pendingSyncCount > 0 && !isOffline && (
-          <div className="mx-4 mb-2 shrink-0 flex items-center justify-between gap-2 rounded-xl border border-[#C6A87C]/40 bg-white px-3.5 py-2 text-xs font-medium text-[#8F703F]">
-            <span>
-              {store.pendingSyncCount} offline{" "}
-              {store.pendingSyncCount === 1 ? "entry" : "entries"} waiting to sync
-            </span>
-            <button
-              type="button"
-              onClick={() => void handleManualSync()}
-              className="shrink-0 rounded-lg bg-[#1C1C1E] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#2C2C30] cursor-pointer"
-            >
-              Sync now
-            </button>
-          </div>
-        )}
-
-        {store.error && (
-          <div className="mx-4 mb-2 shrink-0 flex items-center justify-between gap-2 rounded-xl border border-rose-700/20 bg-rose-50/80 px-3.5 py-2.5 text-xs font-medium text-rose-700">
-            <span className="min-w-0">{store.error}</span>
-            <div className="flex shrink-0 items-center gap-2">
-              {!store.isDemoMode && (
+      <SidebarInset className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
+        {/* Responsive Top Header: mobile bar on <lg, floating Glisse Toolbar on desktop */}
+        <header className="shrink-0 mx-auto w-full max-w-6xl px-4 lg:px-8 pt-[max(1rem,env(safe-area-inset-top))] lg:pt-5 pb-3">
+          {/* Mobile / Tablet Header (<lg) */}
+          <div className="flex items-center justify-between gap-2 lg:hidden">
+            <div className="flex items-center gap-2.5 min-w-0">
+              {activeTab === "overview" ? (
+                <KeeperLogo size={36} className="shrink-0 drop-shadow-xs" />
+              ) : (
                 <button
                   type="button"
-                  onClick={() => void handleManualSync()}
-                  className="font-semibold underline cursor-pointer"
+                  aria-label="Back to overview"
+                  onClick={() => handleSelectTab("overview")}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-[#1C1C1E] border border-stone-900/[0.08] hover:bg-stone-50 transition-colors cursor-pointer"
                 >
-                  Retry
+                  <ChevronLeft className="h-4 w-4" />
                 </button>
               )}
+              <div className="min-w-0">
+                <h1 className="truncate text-base font-semibold tracking-tight text-[#1C1C1E] leading-tight">
+                  {TAB_TITLES[activeTab]}
+                </h1>
+                <p className="truncate text-xs text-[#52525B]">
+                  {store.household.name} · {periodWindow.monthLabel}
+                </p>
+              </div>
+            </div>
+
+            <Toolbar
+              className="shrink-0"
+              items={[
+                [
+                  {
+                    label:
+                      inbox.unreadCount > 0
+                        ? `Notifications (${inbox.unreadCount} unread)`
+                        : "Notifications",
+                    icon: (
+                      <span className="relative flex">
+                        <Bell className="h-3.5 w-3.5" />
+                        {inbox.unreadCount > 0 && (
+                          <span className="pointer-events-none absolute -top-2 -right-2 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#1C1C1E] px-1 text-[10px] font-semibold text-white tabular-nums">
+                            {inbox.unreadCount > 9 ? "9+" : inbox.unreadCount}
+                          </span>
+                        )}
+                      </span>
+                    ),
+                    onSelect: () => setInboxOpen(true),
+                  },
+                  ...(!store.isDemoMode
+                    ? [
+                        {
+                          label: "Sync household now",
+                          icon: (
+                            <RotateCw
+                              className={`h-3.5 w-3.5 ${store.refreshing ? "animate-spin" : ""}`}
+                            />
+                          ),
+                          disabled: store.refreshing,
+                          onSelect: () => void handleManualSync(),
+                        },
+                      ]
+                    : []),
+                ],
+                <Glass className="max-w-[96px] truncate rounded-xl px-2.5 py-1 text-xs font-medium text-[#1C1C1E]">
+                  {periodWindow.label}
+                </Glass>,
+                <Menu
+                  aria-label="Select period"
+                  align="end"
+                  icon={<Calendar className="h-4 w-4 text-[#1C1C1E]" />}
+                  items={periodMenuItems}
+                />,
+              ]}
+            />
+          </div>
+
+          {/* Desktop macOS-style Floating Glisse Toolbar (>=lg) */}
+          <div className="hidden lg:block">
+            <Toolbar
+              className="w-full"
+              items={[
+                <ToolbarTitle
+                  title={TAB_TITLES[activeTab]}
+                  subtitle={`${store.household.name} · ${periodWindow.monthLabel}`}
+                />,
+                "spacer",
+                <Glass className="rounded-xl px-3 py-1.5 text-xs font-medium text-[#1C1C1E]">
+                  {periodWindow.label}
+                </Glass>,
+                <Menu
+                  aria-label="Select period"
+                  align="end"
+                  icon={<Calendar className="h-4 w-4 text-[#1C1C1E]" />}
+                  items={periodMenuItems}
+                />,
+                [
+                  {
+                    label:
+                      inbox.unreadCount > 0
+                        ? `Notifications (${inbox.unreadCount} unread)`
+                        : "Notifications",
+                    icon: (
+                      <span className="relative flex">
+                        <Bell className="h-4 w-4" />
+                        {inbox.unreadCount > 0 && (
+                          <span className="pointer-events-none absolute -top-2 -right-2 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#1C1C1E] px-1 text-[10px] font-semibold text-white tabular-nums">
+                            {inbox.unreadCount > 9 ? "9+" : inbox.unreadCount}
+                          </span>
+                        )}
+                      </span>
+                    ),
+                    onSelect: () => setInboxOpen(true),
+                  },
+                  ...(!store.isDemoMode
+                    ? [
+                        {
+                          label: "Sync household now",
+                          icon: (
+                            <RotateCw
+                              className={`h-4 w-4 ${store.refreshing ? "animate-spin" : ""}`}
+                            />
+                          ),
+                          disabled: store.refreshing,
+                          onSelect: () => void handleManualSync(),
+                        },
+                      ]
+                    : []),
+                ],
+                <Button
+                  variant="filled"
+                  size="md"
+                  icon={<Plus className="h-3.5 w-3.5" />}
+                  onClick={() => handleOpenAdd("expense")}
+                >
+                  Record
+                </Button>,
+              ]}
+            />
+          </div>
+        </header>
+
+        <div className="mx-auto w-full max-w-6xl px-4 lg:px-8 shrink-0">
+          {isOffline && (
+            <div className="mb-2 flex items-center gap-2 rounded-xl border border-stone-900/10 bg-white px-3.5 py-2 text-xs font-medium text-[#8F703F]">
+              <WifiOff className="h-3.5 w-3.5 shrink-0" />
+              <span>Offline — new entries are saved locally and sync when back online</span>
+            </div>
+          )}
+
+          {store.pendingSyncCount > 0 && !isOffline && (
+            <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-[#C6A87C]/40 bg-white px-3.5 py-2 text-xs font-medium text-[#8F703F]">
+              <span>
+                {store.pendingSyncCount} offline{" "}
+                {store.pendingSyncCount === 1 ? "entry" : "entries"} waiting to sync
+              </span>
               <button
                 type="button"
-                onClick={store.clearError}
-                className="font-semibold underline cursor-pointer"
+                onClick={() => void handleManualSync()}
+                className="shrink-0 rounded-lg bg-[#1C1C1E] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#2C2C30] cursor-pointer"
               >
-                Dismiss
+                Sync now
               </button>
             </div>
-          </div>
-        )}
+          )}
 
-        {/* Active Screen Container (renders only the active tab for fast, low-memory mobile scrolling) */}
+          {store.error && (
+            <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-rose-700/20 bg-rose-50/80 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+              <span className="min-w-0">{store.error}</span>
+              <div className="flex shrink-0 items-center gap-2">
+                {!store.isDemoMode && (
+                  <button
+                    type="button"
+                    onClick={() => void handleManualSync()}
+                    className="font-semibold underline cursor-pointer"
+                  >
+                    Retry
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={store.clearError}
+                  className="font-semibold underline cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Active Screen Container */}
         <div
           ref={scrollRef}
           className="relative flex-1 overflow-y-auto no-scrollbar"
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
         >
-          <Suspense
-            fallback={
-              <div className="px-4 py-6 space-y-3">
-                <div className="h-24 animate-pulse rounded-2xl bg-stone-200/70" />
-                <div className="h-36 animate-pulse rounded-2xl bg-stone-200/60" />
-              </div>
-            }
-          >
-            {/* Screen 1: Home / Overview */}
-            {activeTab === "overview" && (
-              <div key="overview" className="keeper-tab-enter px-4 pb-28 space-y-4">
+          <div className="mx-auto w-full max-w-6xl px-4 lg:px-8 pb-28 lg:pb-12">
+            <Suspense
+              fallback={
+                <div className="py-6 space-y-3">
+                  <div className="h-24 animate-pulse rounded-2xl bg-stone-200/70" />
+                  <div className="h-36 animate-pulse rounded-2xl bg-stone-200/60" />
+                </div>
+              }
+            >
+              {/* Screen 1: Home / Overview */}
+              {activeTab === "overview" && (
+                <div key="overview" className="keeper-tab-enter space-y-4 lg:space-y-5">
               {/* New Roommate Activity Pill */}
               {newTransactionIds.size > 0 && (
                 <div className="flex items-center justify-between gap-2 rounded-xl border border-stone-900/[0.08] bg-white px-3.5 py-2 text-xs">
@@ -1136,51 +1237,59 @@ export function App() {
                 contributedDeltaPct={summary.contributedDeltaPct}
               />
 
-              <WeeklyBarChart
-                dailySeries={summary.dailySeries}
-                periodKind={periodWindow.kind}
-                comparisonLabel={periodWindow.comparisonLabel}
-                spentDeltaPct={summary.spentDeltaPct}
-                appliedAdvanceCredit={summary.appliedAdvanceCredit}
-                reservedForFutureWeeks={summary.reservedForFutureWeeks}
-              />
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
+                <div className="lg:col-span-7 space-y-4 lg:space-y-5 min-w-0">
+                  <WeeklyBarChart
+                    dailySeries={summary.dailySeries}
+                    periodKind={periodWindow.kind}
+                    comparisonLabel={periodWindow.comparisonLabel}
+                    spentDeltaPct={summary.spentDeltaPct}
+                    appliedAdvanceCredit={summary.appliedAdvanceCredit}
+                    reservedForFutureWeeks={summary.reservedForFutureWeeks}
+                  />
 
-              <CategoryBreakdown
-                categories={summary.categories}
-                totalSpent={summary.totalSpent}
-                periodKind={periodWindow.kind}
-                comparisonLabel={periodWindow.comparisonLabel}
-                spentDeltaPct={summary.spentDeltaPct}
-                onViewAll={() => handleSelectTab("ledger")}
-              />
+                  <TransactionList
+                    title="Recent activity"
+                    transactions={summary.weekTransactions}
+                    currentUserId={store.profile.id}
+                    newTransactionIds={newTransactionIds}
+                    onEdit={handleOpenEdit}
+                    onDelete={handleDeleteTransaction}
+                    maxItems={6}
+                    onViewAll={() => handleSelectTab("ledger")}
+                  />
+                </div>
 
-              <TransactionList
-                title="Recent activity"
-                transactions={summary.weekTransactions}
-                currentUserId={store.profile.id}
-                newTransactionIds={newTransactionIds}
-                onEdit={handleOpenEdit}
-                onDelete={handleDeleteTransaction}
-                maxItems={5}
-                onViewAll={() => handleSelectTab("ledger")}
-              />
+                <div className="lg:col-span-5 space-y-4 lg:space-y-5 min-w-0">
+                  <CategoryBreakdown
+                    categories={summary.categories}
+                    totalSpent={summary.totalSpent}
+                    periodKind={periodWindow.kind}
+                    comparisonLabel={periodWindow.comparisonLabel}
+                    spentDeltaPct={summary.spentDeltaPct}
+                    onViewAll={() => handleSelectTab("ledger")}
+                  />
 
-              <MonthlyRecapCard
-                recap={monthlyRecap}
-                onDownloadMonthlyPdf={handleExportLedgerPdf}
-              />
+                  <MonthlyRecapCard
+                    recap={monthlyRecap}
+                    onDownloadMonthlyPdf={handleExportLedgerPdf}
+                  />
+                </div>
+              </div>
               </div>
             )}
 
             {/* Screen 2: Ledger */}
             {activeTab === "ledger" && (
-              <div key="ledger" className="keeper-tab-enter px-4 pb-28">
+              <div key="ledger" className="keeper-tab-enter">
                 <LedgerView
                   householdName={store.household.name}
                   transactions={store.transactions}
                   members={store.members}
                   currentUserId={store.profile.id}
                   newTransactionIds={newTransactionIds}
+                  externalQuery={sidebarSearchQuery}
+                  onExternalQueryChange={setSidebarSearchQuery}
                   onEdit={handleOpenEdit}
                   onDelete={handleDeleteTransaction}
                   onExportPdf={handleExportLedgerPdf}
@@ -1194,7 +1303,7 @@ export function App() {
 
             {/* Screen 3: Budget, Recurring Bills & House Needs */}
             {activeTab === "budget" && (
-              <div key="budget" className="keeper-tab-enter px-4 pb-28">
+              <div key="budget" className="keeper-tab-enter">
                 <BudgetView
                   household={store.household}
                   members={store.members}
@@ -1291,7 +1400,7 @@ export function App() {
 
             {/* Screen 4: Household */}
             {activeTab === "household" && (
-              <div key="household" className="keeper-tab-enter px-4 pb-28">
+              <div key="household" className="keeper-tab-enter">
                 <HouseholdView
                   household={store.household}
                   profile={store.profile}
@@ -1321,7 +1430,7 @@ export function App() {
 
             {/* Screen 5: Account & Support */}
             {activeTab === "account" && (
-              <div key="account" className="keeper-tab-enter px-4 pb-28">
+              <div key="account" className="keeper-tab-enter">
                 <AccountView
                   profile={store.profile}
                   householdName={store.household.name}
@@ -1371,8 +1480,9 @@ export function App() {
               </div>
             )}
           </Suspense>
+          </div>
         </div>
-      </div>
+      </SidebarInset>
 
       {/* Floating Glisse Liquid Glass Toast Feedback */}
       {toastMessage && (
@@ -1380,7 +1490,7 @@ export function App() {
           role="status"
           aria-live="polite"
           data-theme="dark"
-          className="keeper-dock pointer-events-none fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] left-1/2 z-50 -translate-x-1/2 px-4"
+          className="keeper-dock pointer-events-none fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] lg:bottom-6 left-1/2 z-50 -translate-x-1/2 px-4"
         >
           <Glass className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-medium text-white shadow-xl whitespace-nowrap">
             <CheckCircle2 className="h-3.5 w-3.5 text-[#E4CCA0] shrink-0" />
@@ -1435,7 +1545,7 @@ export function App() {
           />
         )}
       </Suspense>
-    </div>
+    </SidebarProvider>
   );
 }
 

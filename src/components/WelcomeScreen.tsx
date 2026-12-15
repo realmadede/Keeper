@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { Glass } from "glisse";
 import { ArrowRight, Download, Key, ShieldCheck, Smartphone, Users, Wallet } from "lucide-react";
 import { sanitizeInviteCode } from "../lib/security";
 import { KeeperLogo } from "./KeeperLogo";
@@ -76,9 +77,50 @@ export function WelcomeScreen({
   };
 
   return (
-    <div className="min-h-dvh flex flex-col items-center justify-center px-4 py-8">
-      <div className="w-full max-w-[400px] space-y-4">
-        <div className="rounded-[20px] border border-stone-900/[0.08] bg-white/95 p-6 shadow-[0_8px_28px_rgba(28,28,30,0.06)] backdrop-blur-md space-y-5">
+    <div className="min-h-dvh flex items-center justify-center px-4 py-8 lg:px-10">
+      <div className="w-full max-w-[420px] lg:max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+        {/* Desktop Hero Left Column */}
+        <div className="hidden lg:flex lg:col-span-6 flex-col space-y-6 pr-4">
+          <div className="flex items-center gap-3">
+            <KeeperLogo size={54} className="drop-shadow-[0_12px_24px_rgba(28,28,30,0.18)]" />
+            <div>
+              <div className="text-2xl font-semibold tracking-tight text-[#1C1C1E]">Keeper</div>
+              <div className="text-xs text-[#52525B]">Shared household ledger for roommates</div>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <h1 className="text-4xl font-semibold tracking-tight text-[#1C1C1E] leading-[1.12]">
+              Know who paid, what&apos;s left, and who owes whom.
+            </h1>
+            <p className="text-sm leading-relaxed text-[#52525B]">
+              One calm workspace for weekly roommate contributions, recurring bills, house needs,
+              partial paybacks, and verifiable PDF statements.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3 pt-1">
+            <Glass className="rounded-2xl p-3.5 space-y-1">
+              <Wallet className="h-4 w-4 text-[#8F703F]" />
+              <div className="text-xs font-semibold text-[#1C1C1E]">Weekly pool</div>
+              <p className="text-[11px] text-[#52525B]">Track cash on hand & shares.</p>
+            </Glass>
+            <Glass className="rounded-2xl p-3.5 space-y-1">
+              <Users className="h-4 w-4 text-[#8F703F]" />
+              <div className="text-xs font-semibold text-[#1C1C1E]">Fair splits</div>
+              <p className="text-[11px] text-[#52525B]">Partial or full paybacks.</p>
+            </Glass>
+            <Glass className="rounded-2xl p-3.5 space-y-1">
+              <ShieldCheck className="h-4 w-4 text-[#8F703F]" />
+              <div className="text-xs font-semibold text-[#1C1C1E]">Verifiable</div>
+              <p className="text-[11px] text-[#52525B]">Signed PDF & QR audit.</p>
+            </Glass>
+          </div>
+        </div>
+
+        {/* Action Card */}
+        <div className="lg:col-span-6 w-full max-w-[420px] mx-auto space-y-4">
+        <Glass className="rounded-[24px] p-6 shadow-[0_12px_34px_rgba(28,28,30,0.08)] space-y-5">
           {/* Identity */}
           <div className="text-center space-y-2.5">
             <KeeperLogo
@@ -274,7 +316,8 @@ export function WelcomeScreen({
               </button>
             </div>
           </div>
-        </div>
+        </Glass>
+      </div>
       </div>
 
       <LegalModal doc={legalDoc} onClose={() => setLegalDoc(null)} />

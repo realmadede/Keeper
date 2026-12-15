@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { Glass } from "glisse";
 import { Home, Key, LogOut } from "lucide-react";
 import { formatTZS } from "../lib/format";
 import { sanitizeInviteCode } from "../lib/security";
@@ -62,12 +63,31 @@ export function HouseholdOnboarding({
   };
 
   return (
-    <div className="min-h-dvh flex flex-col items-center justify-center px-4 py-10">
-      <div className="w-full max-w-[400px] space-y-5">
-        <div className="text-center">
+    <div className="min-h-dvh flex items-center justify-center px-4 py-10 lg:px-10">
+      <div className="w-full max-w-[420px] lg:max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+        {/* Desktop Brand Showcase */}
+        <div className="hidden lg:flex lg:col-span-6 flex-col space-y-5 pr-4">
+          <div className="flex items-center gap-3">
+            <KeeperLogo size={48} className="drop-shadow-[0_10px_22px_rgba(28,28,30,0.16)]" />
+            <div>
+              <div className="text-xl font-semibold tracking-tight text-[#1C1C1E]">Keeper</div>
+              <div className="text-xs text-[#52525B]">Welcome, {profile.full_name}</div>
+            </div>
+          </div>
+          <h2 className="text-3xl font-semibold tracking-tight text-[#1C1C1E] leading-[1.15]">
+            Start a new house or join your roommates in seconds.
+          </h2>
+          <p className="text-sm leading-relaxed text-[#52525B]">
+            Set a weekly budget and share per member, or paste an invite key to sync straight into
+            your household&apos;s live ledger.
+          </p>
+        </div>
+
+        <div className="lg:col-span-6 w-full max-w-[420px] mx-auto space-y-5">
+        <div className="text-center lg:text-left">
           <KeeperLogo
             size={52}
-            className="mx-auto mb-3 drop-shadow-[0_8px_18px_rgba(28,28,30,0.14)]"
+            className="mx-auto lg:hidden mb-3 drop-shadow-[0_8px_18px_rgba(28,28,30,0.14)]"
           />
           <h1 className="text-xl font-semibold text-[#1C1C1E]">Set up your household</h1>
           <p className="mt-1 text-xs text-[#52525B]">
@@ -75,7 +95,7 @@ export function HouseholdOnboarding({
           </p>
         </div>
 
-        <div className="rounded-[20px] border border-stone-900/[0.08] bg-white/95 p-5 shadow-[0_8px_28px_rgba(28,28,30,0.06)] backdrop-blur-md">
+        <Glass className="rounded-[24px] p-5 shadow-[0_12px_34px_rgba(28,28,30,0.08)]">
           <div className="mb-5">
             <SoftSegmented
               value={mode}
@@ -204,7 +224,8 @@ export function HouseholdOnboarding({
               Sign out
             </button>
           </div>
-        </div>
+        </Glass>
+      </div>
       </div>
     </div>
   );

@@ -255,7 +255,8 @@ export function HouseholdView({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
+      <div className="lg:col-span-5 space-y-4 min-w-0">
       {/* Household Identity & Tactile Obsidian-Brass House Key Pass Moment */}
       <section className="rounded-2xl border border-stone-900/[0.08] bg-white p-4 space-y-4">
         <div className="flex items-start justify-between gap-3">
@@ -524,7 +525,9 @@ export function HouseholdView({
           })}
         </div>
       </section>
+      </div>
 
+      <div className="lg:col-span-7 space-y-4 min-w-0">
       {/* Who Owes Whom Net Settlement Summary */}
       {settlements.length > 0 && (
         <section className="rounded-2xl border border-stone-900/[0.08] bg-white p-4 space-y-3">
@@ -794,6 +797,7 @@ export function HouseholdView({
           </div>
         )}
       </section>
+      </div>
       <Dialog
         open={activeSettlement !== null}
         dismissible={!submittingPayback}

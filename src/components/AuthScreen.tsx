@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Glass } from "glisse";
 import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, KeyRound, Mail, User } from "lucide-react";
 import { KeeperLogo } from "./KeeperLogo";
 import { LegalModal, type LegalDocType } from "./LegalModal";
@@ -286,8 +287,46 @@ export function AuthScreen({
   const displayedError = localError ?? (errorDismissed ? null : error);
 
   return (
-    <div className="min-h-dvh flex flex-col items-center justify-center px-4 py-10">
-      <div className="w-full max-w-[400px] space-y-5">
+    <div className="min-h-dvh flex items-center justify-center px-4 py-10 lg:px-10">
+      <div className="w-full max-w-[420px] lg:max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+        {/* Desktop Brand Showcase Panel */}
+        <div className="hidden lg:flex lg:col-span-6 flex-col space-y-6 pr-4">
+          <div className="flex items-center gap-3">
+            <KeeperLogo size={48} className="drop-shadow-[0_10px_22px_rgba(28,28,30,0.16)]" />
+            <div>
+              <div className="text-xl font-semibold tracking-tight text-[#1C1C1E]">Keeper</div>
+              <div className="text-xs text-[#52525B]">Shared household finances</div>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <h2 className="text-3xl font-semibold tracking-tight text-[#1C1C1E] leading-[1.15]">
+              Every contribution, bill, and payback in one calm workspace.
+            </h2>
+            <p className="text-sm leading-relaxed text-[#52525B]">
+              Track weekly roommate shares, split recurring bills, log partial paybacks, and export
+              verifiable PDF statements from any browser or phone.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 pt-1">
+            <Glass className="rounded-2xl p-4 space-y-1">
+              <div className="text-xs font-semibold text-[#1C1C1E]">Live household sync</div>
+              <p className="text-[11px] leading-relaxed text-[#52525B]">
+                Instant updates across every roommate&apos;s phone and browser.
+              </p>
+            </Glass>
+            <Glass className="rounded-2xl p-4 space-y-1">
+              <div className="text-xs font-semibold text-[#1C1C1E]">Fair split tracking</div>
+              <p className="text-[11px] leading-relaxed text-[#52525B]">
+                House cash, own-pocket expenses, and partial payback history.
+              </p>
+            </Glass>
+          </div>
+        </div>
+
+        {/* Auth Form Card */}
+        <div className="lg:col-span-6 w-full max-w-[420px] mx-auto space-y-5">
         {onBack && !passwordRecoveryMode && (
           <div className="flex justify-start">
             <button
@@ -679,6 +718,7 @@ export function AuthScreen({
             </div>
           )}
         </div>
+      </div>
       </div>
 
       <LegalModal doc={legalDoc} onClose={() => setLegalDoc(null)} />

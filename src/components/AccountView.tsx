@@ -323,6 +323,8 @@ export function AccountView({
 
   return (
     <div className="space-y-4">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
+      <div className="lg:col-span-6 space-y-4 min-w-0">
       {/* My Profile & Account Settings */}
       <section className="rounded-2xl border border-stone-900/[0.08] bg-white p-4 space-y-3.5">
         <div className="flex items-center justify-between gap-2">
@@ -1011,7 +1013,9 @@ export function AccountView({
           </div>
         </section>
       )}
+      </div>
 
+      <div className="lg:col-span-6 space-y-4 min-w-0">
       {/* Keeper for Android (Web-only native companion card) */}
       <section className="rounded-2xl border border-stone-900/[0.08] bg-white p-4">
         <div className="flex items-center justify-between gap-3">
@@ -1201,6 +1205,8 @@ export function AccountView({
           </div>
         )}
       </section>
+      </div>
+      </div>
 
       {/* Quiet Legal Footer */}
       <div className="flex items-center justify-center gap-3 pb-2 text-[11px] text-[#8E8E93]">

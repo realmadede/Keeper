@@ -1,3 +1,4 @@
+import { Progress } from "glisse";
 import type { CategoryBreakdownItem } from "../lib/analytics";
 import { formatTZS } from "../lib/format";
 import { CategoryIcon } from "./CategoryIcon";
@@ -80,15 +81,7 @@ export function CategoryBreakdown({
                       <span className="font-semibold text-[#1C1C1E]">{formatTZS(cat.amount)}</span>
                     </span>
                   </div>
-                  <div className="h-1 w-full overflow-hidden rounded-full bg-stone-100">
-                    <div
-                      className="h-full rounded-full transition-[width] duration-300"
-                      style={{
-                        width: `${Math.max(4, cat.percent)}%`,
-                        backgroundColor: barColor,
-                      }}
-                    />
-                  </div>
+                  <Progress value={Math.max(4, cat.percent)} max={100} className="w-full" />
                 </div>
               );
             })}

@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { ContextMenu } from "glisse";
 import { Lock, Pencil, Trash2 } from "lucide-react";
 import { formatShortDate, formatTZS, getInitials } from "../lib/format";
 import { canModifyTransaction } from "../lib/recordGuards";
@@ -90,7 +91,26 @@ export function TransactionList({
             const isNew = Boolean(newTransactionIds?.has(tx.id));
 
             return (
-              <div key={tx.id} className="py-3 first:pt-1 last:pb-0">
+              <ContextMenu
+                key={tx.id}
+                aria-label={`Actions for ${displayName}`}
+                disabled={!modifyPerm.allowed}
+                items={[
+                  {
+                    label: "Edit entry",
+                    icon: <Pencil className="h-3.5 w-3.5" />,
+                    onSelect: () => onEdit(tx),
+                  },
+                  "separator",
+                  {
+                    label: "Delete entry",
+                    icon: <Trash2 className="h-3.5 w-3.5" />,
+                    destructive: true,
+                    onSelect: () => setPendingDeleteTx(tx),
+                  },
+                ]}
+                className="py-3 first:pt-1 last:pb-0"
+              >
                 <button
                   type="button"
                   onClick={() => {
@@ -149,7 +169,7 @@ export function TransactionList({
                       {isContribution ? "+" : "-"}
                       {formatTZS(tx.amount)}
                     </div>
-                    <span className="mt-0.5 max-w-[148px] truncate text-xs text-[#8E8E93]">
+                    <span className="mt-0.5 max-w-[148px] lg:max-w-[300px] truncate text-xs text-[#8E8E93]">
                       {tx.description}
                     </span>
                   </div>
@@ -198,7 +218,7 @@ export function TransactionList({
                     ) : null}
                   </div>
                 )}
-              </div>
+              </ContextMenu>
             );
           })}
         </div>

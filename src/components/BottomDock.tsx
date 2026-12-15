@@ -13,7 +13,7 @@ export function BottomDock({ activeTab, onSelectTab, onOpenAdd }: BottomDockProp
     <nav
       aria-label="Primary navigation"
       data-theme="dark"
-      className="keeper-dock fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 z-40 flex max-w-[calc(100vw-0.75rem)] -translate-x-1/2 items-center gap-2"
+      className="keeper-dock lg:hidden fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 z-40 flex max-w-[calc(100vw-0.75rem)] -translate-x-1/2 items-center gap-2"
     >
       {/* iOS-style Glisse Liquid Glass TabBar */}
       <TabBar

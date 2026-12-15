@@ -710,18 +710,21 @@ export function BudgetView({
   return (
     <div className="space-y-4">
       {/* Sub-navigation: Pool | Bills | Needs */}
-      <SoftSegmented
-        value={subTab}
-        onValueChange={(v) => onSubTabChange(v as BudgetSubTab)}
-        items={[
-          { value: "pool", label: "Pool" },
-          { value: "bills", label: `Bills (${bills.length})` },
-          { value: "needs", label: `Needs (${pendingNeeds.length})` },
-        ]}
-      />
+      <div className="lg:max-w-md">
+        <SoftSegmented
+          value={subTab}
+          onValueChange={(v) => onSubTabChange(v as BudgetSubTab)}
+          items={[
+            { value: "pool", label: "Pool" },
+            { value: "bills", label: `Bills (${bills.length})` },
+            { value: "needs", label: `Needs (${pendingNeeds.length})` },
+          ]}
+        />
+      </div>
 
       {subTab === "pool" && (
-        <>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
+          <div className="lg:col-span-7 space-y-4 min-w-0">
           {/* Pool Progress Card */}
           <section className="rounded-2xl border border-stone-900/[0.08] bg-white p-4">
             <div className="flex items-baseline justify-between gap-2 mb-3">
@@ -1296,7 +1299,9 @@ export function BudgetView({
               </SoftButton>
             </div>
           </section>
+          </div>
 
+          <div className="lg:col-span-5 space-y-4 min-w-0">
           {/* Member Accountability Breakdown */}
           <section className="rounded-2xl border border-stone-900/[0.08] bg-white p-4">
               <div className="flex items-baseline justify-between mb-2">
@@ -1570,7 +1575,8 @@ export function BudgetView({
               )}
             </form>
           </section>
-        </>
+          </div>
+        </div>
       )}
 
       {subTab === "bills" && (

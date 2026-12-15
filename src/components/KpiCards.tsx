@@ -52,7 +52,7 @@ export function KpiCards({
   contributedDeltaPct,
 }: KpiCardsProps) {
   return (
-    <div className="grid grid-cols-2 gap-3">
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 lg:gap-4">
       {/* Cash on Hand — All-time carry-over pool */}
       <div className="rounded-2xl border border-stone-900/[0.08] bg-white p-4">
         <div className="flex items-center gap-1.5 text-xs text-[#52525B]">
@@ -60,7 +60,7 @@ export function KpiCards({
           <span>Cash on hand</span>
         </div>
         <div
-          className={`mt-1.5 text-lg font-semibold tabular-nums leading-tight ${
+          className={`mt-1.5 text-lg lg:text-xl font-semibold tabular-nums leading-tight ${
             allTimeBalance >= 0 ? "text-[#1C1C1E]" : "text-rose-700"
           }`}
         >
@@ -73,7 +73,7 @@ export function KpiCards({
       <div className="rounded-2xl border border-stone-900/[0.08] bg-white p-4">
         <div className="text-xs text-[#52525B]">Remaining</div>
         <div
-          className={`mt-1.5 text-lg font-semibold tabular-nums leading-tight ${
+          className={`mt-1.5 text-lg lg:text-xl font-semibold tabular-nums leading-tight ${
             remainingBalance >= 0 ? "text-[#1C1C1E]" : "text-rose-700"
           }`}
         >
@@ -87,7 +87,7 @@ export function KpiCards({
       {/* Contributed */}
       <div className="rounded-2xl border border-stone-900/[0.08] bg-white p-4">
         <div className="text-xs text-[#52525B]">Contributed</div>
-        <div className="mt-1.5 text-lg font-semibold text-[#1C1C1E] tabular-nums leading-tight">
+        <div className="mt-1.5 text-lg lg:text-xl font-semibold text-[#1C1C1E] tabular-nums leading-tight">
           {formatTZS(totalContributed)}
         </div>
         <div className="mt-1">
@@ -108,7 +108,7 @@ export function KpiCards({
       {/* Spent */}
       <div className="rounded-2xl border border-stone-900/[0.08] bg-white p-4">
         <div className="text-xs text-[#52525B]">Spent</div>
-        <div className="mt-1.5 text-lg font-semibold text-[#1C1C1E] tabular-nums leading-tight">
+        <div className="mt-1.5 text-lg lg:text-xl font-semibold text-[#1C1C1E] tabular-nums leading-tight">
           {formatTZS(totalSpent)}
         </div>
         <div className="mt-1">
