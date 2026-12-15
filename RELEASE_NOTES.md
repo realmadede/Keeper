@@ -1,1 +1,2 @@
-- Partial debt payments in Who owes whom: confirm any partial or full payback amount with live remaining balance preview and payment history.
+- Updated typography across the app to Plus Jakarta Sans.
+- Improved input width sizing inside compact rows.
