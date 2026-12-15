@@ -17,7 +17,6 @@ import {
   CalendarClock,
   Check,
   CheckCircle2,
-  ChevronLeft,
   Copy,
   Plus,
   RotateCw,
@@ -26,10 +25,8 @@ import {
 } from "lucide-react";
 import type { TransactionPrefill } from "./components/AddTransactionModal";
 import { AuthScreen } from "./components/AuthScreen";
-import { BottomDock } from "./components/BottomDock";
 import { CategoryBreakdown } from "./components/CategoryBreakdown";
 import { HouseholdOnboarding } from "./components/HouseholdOnboarding";
-import { KeeperLogo } from "./components/KeeperLogo";
 import { KpiCards } from "./components/KpiCards";
 import { SoftButton } from "./components/LightControls";
 import { LoadingSkeleton } from "./components/LoadingSkeleton";
@@ -863,23 +860,11 @@ export function App() {
       />
 
       <SidebarInset className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
-        {/* Responsive Top Header: mobile bar on <lg, floating Glisse Toolbar on desktop */}
-        <header className="shrink-0 mx-auto w-full max-w-6xl px-4 lg:px-8 pt-[max(1rem,env(safe-area-inset-top))] lg:pt-5 pb-3">
-          {/* Mobile / Tablet Header (<lg) */}
-          <div className="flex items-center justify-between gap-2 lg:hidden">
-            <div className="flex items-center gap-2.5 min-w-0">
-              {activeTab === "overview" ? (
-                <KeeperLogo size={36} className="shrink-0 drop-shadow-xs" />
-              ) : (
-                <button
-                  type="button"
-                  aria-label="Back to overview"
-                  onClick={() => handleSelectTab("overview")}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-[#1C1C1E] border border-stone-900/[0.08] hover:bg-stone-50 transition-colors cursor-pointer"
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </button>
-              )}
+        {/* Responsive Top Header: clean 2-row mobile header (<lg), full-width Glisse Toolbar on desktop (>=lg) */}
+        <header className="shrink-0 mx-auto w-full max-w-[1600px] px-4 sm:px-6 lg:px-8 pt-[max(1rem,env(safe-area-inset-top))] lg:pt-5 pb-3">
+          {/* Mobile / Tablet Header (<lg) — pl-12 leaves clean room for Glisse's top-left SidebarTrigger */}
+          <div className="space-y-2.5 lg:hidden">
+            <div className="flex items-center justify-between gap-2 pl-12 min-h-[36px]">
               <div className="min-w-0">
                 <h1 className="truncate text-base font-semibold tracking-tight text-[#1C1C1E] leading-tight">
                   {TAB_TITLES[activeTab]}
@@ -888,55 +873,66 @@ export function App() {
                   {store.household.name} · {periodWindow.monthLabel}
                 </p>
               </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <Button
+                  size="md"
+                  aria-label={
+                    inbox.unreadCount > 0
+                      ? `Notifications (${inbox.unreadCount} unread)`
+                      : "Notifications"
+                  }
+                  onClick={() => setInboxOpen(true)}
+                  icon={
+                    <span className="relative flex">
+                      <Bell className="h-4 w-4" />
+                      {inbox.unreadCount > 0 && (
+                        <span className="pointer-events-none absolute -top-2 -right-2 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#1C1C1E] px-1 text-[10px] font-semibold text-white tabular-nums">
+                          {inbox.unreadCount > 9 ? "9+" : inbox.unreadCount}
+                        </span>
+                      )}
+                    </span>
+                  }
+                />
+                <Button
+                  variant="filled"
+                  size="md"
+                  icon={<Plus className="h-3.5 w-3.5" />}
+                  onClick={() => handleOpenAdd("expense")}
+                >
+                  Record
+                </Button>
+              </div>
             </div>
 
-            <Toolbar
-              className="shrink-0"
-              items={[
-                [
-                  {
-                    label:
-                      inbox.unreadCount > 0
-                        ? `Notifications (${inbox.unreadCount} unread)`
-                        : "Notifications",
-                    icon: (
-                      <span className="relative flex">
-                        <Bell className="h-3.5 w-3.5" />
-                        {inbox.unreadCount > 0 && (
-                          <span className="pointer-events-none absolute -top-2 -right-2 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#1C1C1E] px-1 text-[10px] font-semibold text-white tabular-nums">
-                            {inbox.unreadCount > 9 ? "9+" : inbox.unreadCount}
-                          </span>
-                        )}
-                      </span>
-                    ),
-                    onSelect: () => setInboxOpen(true),
-                  },
-                  ...(!store.isDemoMode
-                    ? [
-                        {
-                          label: "Sync household now",
-                          icon: (
-                            <RotateCw
-                              className={`h-3.5 w-3.5 ${store.refreshing ? "animate-spin" : ""}`}
-                            />
-                          ),
-                          disabled: store.refreshing,
-                          onSelect: () => void handleManualSync(),
-                        },
-                      ]
-                    : []),
-                ],
-                <Glass className="max-w-[96px] truncate rounded-xl px-2.5 py-1 text-xs font-medium text-[#1C1C1E]">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Glass className="truncate rounded-xl px-3 py-1.5 text-xs font-medium text-[#1C1C1E]">
                   {periodWindow.label}
-                </Glass>,
+                </Glass>
                 <Menu
                   aria-label="Select period"
-                  align="end"
+                  align="start"
                   icon={<Calendar className="h-4 w-4 text-[#1C1C1E]" />}
                   items={periodMenuItems}
-                />,
-              ]}
-            />
+                />
+              </div>
+
+              {!store.isDemoMode && (
+                <Button
+                  size="md"
+                  disabled={store.refreshing}
+                  onClick={() => void handleManualSync()}
+                  icon={
+                    <RotateCw
+                      className={`h-3.5 w-3.5 ${store.refreshing ? "animate-spin" : ""}`}
+                    />
+                  }
+                >
+                  Sync
+                </Button>
+              )}
+            </div>
           </div>
 
           {/* Desktop macOS-style Floating Glisse Toolbar (>=lg) */}
@@ -1004,7 +1000,7 @@ export function App() {
           </div>
         </header>
 
-        <div className="mx-auto w-full max-w-6xl px-4 lg:px-8 shrink-0">
+        <div className="mx-auto w-full max-w-[1600px] px-4 sm:px-6 lg:px-8 shrink-0">
           {isOffline && (
             <div className="mb-2 flex items-center gap-2 rounded-xl border border-stone-900/10 bg-white px-3.5 py-2 text-xs font-medium text-[#8F703F]">
               <WifiOff className="h-3.5 w-3.5 shrink-0" />
@@ -1060,7 +1056,7 @@ export function App() {
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
         >
-          <div className="mx-auto w-full max-w-6xl px-4 lg:px-8 pb-28 lg:pb-12">
+          <div className="mx-auto w-full max-w-[1600px] px-4 sm:px-6 lg:px-8 pb-10 lg:pb-12">
             <Suspense
               fallback={
                 <div className="py-6 space-y-3">
@@ -1490,7 +1486,7 @@ export function App() {
           role="status"
           aria-live="polite"
           data-theme="dark"
-          className="keeper-dock pointer-events-none fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] lg:bottom-6 left-1/2 z-50 -translate-x-1/2 px-4"
+          className="keeper-dock pointer-events-none fixed bottom-5 left-1/2 z-50 -translate-x-1/2 px-4"
         >
           <Glass className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-medium text-white shadow-xl whitespace-nowrap">
             <CheckCircle2 className="h-3.5 w-3.5 text-[#E4CCA0] shrink-0" />
@@ -1498,13 +1494,6 @@ export function App() {
           </Glass>
         </div>
       )}
-
-      {/* Floating Dark Liquid Glass Navigation Bar */}
-      <BottomDock
-        activeTab={activeTab}
-        onSelectTab={handleSelectTab}
-        onOpenAdd={() => handleOpenAdd("expense")}
-      />
 
       {/* Lazy-loaded Modals (mounted only when open) */}
       <Suspense fallback={null}>

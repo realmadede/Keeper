@@ -77,8 +77,8 @@ export function WelcomeScreen({
   };
 
   return (
-    <div className="min-h-dvh flex items-center justify-center px-4 py-8 lg:px-10">
-      <div className="w-full max-w-[420px] lg:max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+    <div className="min-h-dvh flex items-center justify-center px-4 py-6 sm:px-6 lg:px-12">
+      <div className="w-full max-w-[420px] lg:max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
         {/* Desktop Hero Left Column */}
         <div className="hidden lg:flex lg:col-span-6 flex-col space-y-6 pr-4">
           <div className="flex items-center gap-3">
@@ -119,10 +119,20 @@ export function WelcomeScreen({
         </div>
 
         {/* Action Card */}
-        <div className="lg:col-span-6 w-full max-w-[420px] mx-auto space-y-4">
-        <Glass className="rounded-[24px] p-6 shadow-[0_12px_34px_rgba(28,28,30,0.08)] space-y-5">
-          {/* Identity */}
-          <div className="text-center space-y-2.5">
+        <div className="lg:col-span-6 w-full max-w-[440px] mx-auto space-y-4">
+        <Glass className="rounded-[24px] p-5 sm:p-6 shadow-[0_12px_34px_rgba(28,28,30,0.08)] space-y-4">
+          {/* Desktop Compact Card Title */}
+          <div className="hidden lg:block space-y-1">
+            <h2 className="text-lg font-semibold tracking-tight text-[#1C1C1E]">
+              Get started with Keeper
+            </h2>
+            <p className="text-xs text-[#52525B]">
+              Create a new household, sign in, or join with your roommate&apos;s invite key.
+            </p>
+          </div>
+
+          {/* Mobile-only Identity (desktop already shows this in left hero) */}
+          <div className="lg:hidden text-center space-y-2.5">
             <KeeperLogo
               size={60}
               className="mx-auto drop-shadow-[0_8px_18px_rgba(28,28,30,0.14)]"
@@ -135,8 +145,8 @@ export function WelcomeScreen({
             </div>
           </div>
 
-          {/* Short plain-English explanation */}
-          <p className="text-center text-sm leading-relaxed text-[#52525B]">
+          {/* Short plain-English explanation (mobile only) */}
+          <p className="lg:hidden text-center text-sm leading-relaxed text-[#52525B]">
             A private shared ledger for roommates living together — stay in sync on weekly TZS
             contributions, household purchases, recurring bills, and what the house needs.
           </p>
@@ -190,8 +200,8 @@ export function WelcomeScreen({
             )}
           </form>
 
-          {/* 3 Quiet Feature Rows — Uniform 16px Line Icons in Muted Ink */}
-          <div className="space-y-3 border-y border-stone-900/[0.06] py-4">
+          {/* 3 Quiet Feature Rows — Mobile only (desktop shows them in left hero cards) */}
+          <div className="lg:hidden space-y-3 border-y border-stone-900/[0.06] py-4">
             <div className="flex items-start gap-3">
               <span className="mt-0.5 flex w-5 shrink-0 items-center justify-center text-[#52525B]">
                 <Wallet className="h-4 w-4" />

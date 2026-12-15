@@ -287,8 +287,8 @@ export function AuthScreen({
   const displayedError = localError ?? (errorDismissed ? null : error);
 
   return (
-    <div className="min-h-dvh flex items-center justify-center px-4 py-10 lg:px-10">
-      <div className="w-full max-w-[420px] lg:max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+    <div className="min-h-dvh flex items-center justify-center px-4 py-10 sm:px-6 lg:px-12">
+      <div className="w-full max-w-[420px] lg:max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
         {/* Desktop Brand Showcase Panel */}
         <div className="hidden lg:flex lg:col-span-6 flex-col space-y-6 pr-4">
           <div className="flex items-center gap-3">
