@@ -253,10 +253,10 @@ export function App() {
   const otaDownloadingVersionRef = useRef<string | null>(null);
 
   const handleSoftReleaseFound = useCallback((info: UpdateReleaseInfo) => {
-    if (isNativeAndroidUpdaterAvailable() && info.webBundleUrl) {
+    if (isNativeAndroidUpdaterAvailable() && info.webBundleUrl && info.webBundleChecksum) {
       if (otaDownloadingVersionRef.current === info.latestVersion) return;
       otaDownloadingVersionRef.current = info.latestVersion;
-      void downloadOtaWebBundle(info.webBundleUrl, info.latestVersion)
+      void downloadOtaWebBundle(info.webBundleUrl, info.latestVersion, info.webBundleChecksum)
         .then((bundle) => {
           setReadyOtaUpdate({ version: info.latestVersion, bundleId: bundle.id });
         })
@@ -1106,6 +1106,7 @@ export function App() {
         changelog={softUpdate.changelog}
         downloadUrl={softUpdate.downloadUrl}
         webBundleUrl={softUpdate.webBundleUrl}
+        webBundleChecksum={softUpdate.webBundleChecksum}
         onDismiss={() => {
           dismissUpdateVersion(softUpdate.latestVersion);
           setSoftUpdate(null);

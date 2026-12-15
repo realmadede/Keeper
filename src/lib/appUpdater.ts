@@ -2,7 +2,7 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor
 import { CapacitorUpdater } from "@capgo/capacitor-updater";
 
 export const APP_VERSION =
-  (import.meta.env.VITE_APP_VERSION as string | undefined) || "1.6.2";
+  (import.meta.env.VITE_APP_VERSION as string | undefined) || "1.6.3";
 export const RELEASES_API_URL =
   "https://api.github.com/repos/realmadede/Keeper/releases/latest";
 export const ANDROID_APK_URL =
@@ -20,6 +20,7 @@ export interface UpdateReleaseInfo {
   changelog: string[];
   downloadUrl: string;
   webBundleUrl?: string | null;
+  webBundleChecksum?: string | null;
 }
 
 export interface DownloadProgressEvent {
@@ -140,7 +141,7 @@ export async function checkLatestRelease(): Promise<UpdateReleaseInfo> {
     name?: string;
     tag_name?: string;
     body?: string;
-    assets?: Array<{ name?: string; browser_download_url?: string }>;
+    assets?: Array<{ name?: string; browser_download_url?: string; digest?: string | null }>;
   };
 
   const match = (data.name ?? data.tag_name ?? "").match(/v?(\d+\.\d+\.\d+)/i);
@@ -149,6 +150,10 @@ export async function checkLatestRelease(): Promise<UpdateReleaseInfo> {
   const zipAsset = data.assets?.find((a) => a.name?.toLowerCase().endsWith(".zip"));
   const downloadUrl = apkAsset?.browser_download_url || ANDROID_APK_URL;
   const webBundleUrl = zipAsset?.browser_download_url || null;
+  const rawDigest = typeof zipAsset?.digest === "string" ? zipAsset.digest.trim() : "";
+  const webBundleChecksum = /^[0-9a-f]{64}$/i.test(rawDigest.replace(/^sha256:/i, ""))
+    ? rawDigest.replace(/^sha256:/i, "").toLowerCase()
+    : null;
   const changelog = parseReleaseChangelog(data.body);
 
   return {
@@ -157,6 +162,7 @@ export async function checkLatestRelease(): Promise<UpdateReleaseInfo> {
     changelog,
     downloadUrl,
     webBundleUrl,
+    webBundleChecksum,
   };
 }
 
@@ -179,10 +185,14 @@ export function notifyOtaAppReady(): void {
 export async function downloadOtaWebBundle(
   url: string,
   version: string,
+  checksum: string,
   onProgress?: (event: DownloadProgressEvent) => void,
 ): Promise<{ id: string; version: string }> {
   if (!isNativeAndroidUpdaterAvailable()) {
     throw new Error("OTA updater is only available on native Android.");
+  }
+  if (!checksum) {
+    throw new Error("OTA bundle SHA-256 checksum is required.");
   }
   let listener: PluginListenerHandle | null = null;
   try {
@@ -195,7 +205,7 @@ export async function downloadOtaWebBundle(
         });
       });
     }
-    const bundle = await CapacitorUpdater.download({ url, version });
+    const bundle = await CapacitorUpdater.download({ url, version, checksum });
     onProgress?.({ percent: 100, downloadedBytes: 0, totalBytes: 0 });
     return { id: bundle.id, version };
   } finally {
@@ -220,9 +230,10 @@ export async function activateOtaBundle(bundleId: string): Promise<void> {
 export async function applyOtaWebUpdate(
   url: string,
   version: string,
+  checksum: string,
   onProgress: (event: DownloadProgressEvent) => void,
 ): Promise<void> {
-  const bundle = await downloadOtaWebBundle(url, version, onProgress);
+  const bundle = await downloadOtaWebBundle(url, version, checksum, onProgress);
   await activateOtaBundle(bundle.id);
 }
 

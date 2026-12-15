@@ -12,12 +12,12 @@ import {
 import {
   applyOtaWebUpdate,
   canInstallPackages,
+  checkLatestRelease,
   downloadAndInstallNativeUpdate,
   formatBytesMB,
   installCachedApk,
   isNativeAndroidUpdaterAvailable,
   openInstallPermissionSettings,
-  WEB_BUNDLE_URL,
   type DownloadProgressEvent,
 } from "../lib/appUpdater";
 import { KeeperLogo } from "./KeeperLogo";
@@ -27,6 +27,7 @@ interface UpdateAvailableScreenProps {
   changelog: string[];
   downloadUrl: string;
   webBundleUrl?: string | null;
+  webBundleChecksum?: string | null;
   isForced?: boolean;
   onDismiss?: () => void;
 }
@@ -42,7 +43,8 @@ export function UpdateAvailableScreen({
   latestVersion,
   changelog,
   downloadUrl,
-  webBundleUrl = WEB_BUNDLE_URL,
+  webBundleUrl = null,
+  webBundleChecksum = null,
   isForced = false,
   onDismiss,
 }: UpdateAvailableScreenProps) {
@@ -84,15 +86,26 @@ export function UpdateAvailableScreen({
     setStage("downloading");
     setProgress({ percent: 0, downloadedBytes: 0, totalBytes: 0 });
     try {
-      // Try lightweight OTA web bundle update first (~300 KB, zero APK install prompt).
-      // Falls back automatically to full Keeper.apk if the zip asset isn't available.
-      if (isNativeAndroidUpdaterAvailable() && webBundleUrl) {
+      // Try lightweight OTA web bundle update first (~470 KB, zero APK install prompt).
+      // Falls back automatically to full Keeper.apk if the zip or checksum isn't available.
+      if (isNativeAndroidUpdaterAvailable()) {
         try {
-          await applyOtaWebUpdate(webBundleUrl, latestVersion, (ev) => {
-            setProgress(ev);
-          });
-          setStage("installing");
-          return;
+          let resolvedUrl = webBundleUrl;
+          let resolvedChecksum = webBundleChecksum;
+          let resolvedVersion = latestVersion;
+          if (!resolvedUrl || !resolvedChecksum) {
+            const release = await checkLatestRelease();
+            resolvedUrl = release.webBundleUrl ?? null;
+            resolvedChecksum = release.webBundleChecksum ?? null;
+            resolvedVersion = release.latestVersion;
+          }
+          if (resolvedUrl && resolvedChecksum) {
+            await applyOtaWebUpdate(resolvedUrl, resolvedVersion, resolvedChecksum, (ev) => {
+              setProgress(ev);
+            });
+            setStage("installing");
+            return;
+          }
         } catch {
           setProgress({ percent: 0, downloadedBytes: 0, totalBytes: 0 });
         }
