@@ -1,2 +1,1 @@
-- Fast over-the-air (OTA) updates: future UI and bugfix updates download in seconds without reinstalling the APK.
-- Automatic rollback protection and full APK fallback when native plugins change.
+- Soft updates now download silently in the background while you keep using Keeper, showing a compact Restart banner once ready.

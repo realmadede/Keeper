@@ -2,7 +2,7 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor
 import { CapacitorUpdater } from "@capgo/capacitor-updater";
 
 export const APP_VERSION =
-  (import.meta.env.VITE_APP_VERSION as string | undefined) || "1.6.0";
+  (import.meta.env.VITE_APP_VERSION as string | undefined) || "1.6.1";
 export const RELEASES_API_URL =
   "https://api.github.com/repos/realmadede/Keeper/releases/latest";
 export const ANDROID_APK_URL =
@@ -174,6 +174,46 @@ export function notifyOtaAppReady(): void {
 }
 
 /**
+ * Downloads the lightweight OTA web bundle zip in the background without restarting.
+ */
+export async function downloadOtaWebBundle(
+  url: string,
+  version: string,
+  onProgress?: (event: DownloadProgressEvent) => void,
+): Promise<{ id: string; version: string }> {
+  if (!isNativeAndroidUpdaterAvailable()) {
+    throw new Error("OTA updater is only available on native Android.");
+  }
+  let listener: PluginListenerHandle | null = null;
+  try {
+    if (onProgress) {
+      listener = await CapacitorUpdater.addListener("download", (event) => {
+        onProgress({
+          percent: Math.max(0, Math.min(100, Math.round(event.percent ?? 0))),
+          downloadedBytes: 0,
+          totalBytes: 0,
+        });
+      });
+    }
+    const bundle = await CapacitorUpdater.download({ url, version });
+    onProgress?.({ percent: 100, downloadedBytes: 0, totalBytes: 0 });
+    return { id: bundle.id, version };
+  } finally {
+    if (listener) {
+      await listener.remove().catch(() => {});
+    }
+  }
+}
+
+/**
+ * Switches immediately to an already-downloaded OTA web bundle.
+ */
+export async function activateOtaBundle(bundleId: string): Promise<void> {
+  if (!isNativeAndroidUpdaterAvailable()) return;
+  await CapacitorUpdater.set({ id: bundleId });
+}
+
+/**
  * Downloads the lightweight OTA web bundle zip and switches to it immediately
  * without triggering an Android APK reinstall popup.
  */
@@ -182,26 +222,8 @@ export async function applyOtaWebUpdate(
   version: string,
   onProgress: (event: DownloadProgressEvent) => void,
 ): Promise<void> {
-  if (!isNativeAndroidUpdaterAvailable()) {
-    throw new Error("OTA updater is only available on native Android.");
-  }
-  let listener: PluginListenerHandle | null = null;
-  try {
-    listener = await CapacitorUpdater.addListener("download", (event) => {
-      onProgress({
-        percent: Math.max(0, Math.min(100, Math.round(event.percent ?? 0))),
-        downloadedBytes: 0,
-        totalBytes: 0,
-      });
-    });
-    const bundle = await CapacitorUpdater.download({ url, version });
-    onProgress({ percent: 100, downloadedBytes: 0, totalBytes: 0 });
-    await CapacitorUpdater.set({ id: bundle.id });
-  } finally {
-    if (listener) {
-      await listener.remove().catch(() => {});
-    }
-  }
+  const bundle = await downloadOtaWebBundle(url, version, onProgress);
+  await activateOtaBundle(bundle.id);
 }
 
 export async function downloadAndInstallNativeUpdate(

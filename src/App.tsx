@@ -75,12 +75,15 @@ import {
   resolveWeekStartDay,
 } from "./lib/analytics";
 import {
+  activateOtaBundle,
   APP_VERSION,
   checkLatestRelease,
   compareSemver,
   dismissUpdateVersion,
+  downloadOtaWebBundle,
   getLastWelcomedVersion,
   isMajorOrMinorUpgrade,
+  isNativeAndroidUpdaterAvailable,
   isUpdateDismissed,
   markVersionWelcomed,
   type UpdateReleaseInfo,
@@ -242,6 +245,29 @@ export function App() {
     downloadUrl: string;
   } | null>(null);
   const [softUpdate, setSoftUpdate] = useState<UpdateReleaseInfo | null>(null);
+  const [readyOtaUpdate, setReadyOtaUpdate] = useState<{
+    version: string;
+    bundleId: string;
+  } | null>(null);
+  const [restartingOta, setRestartingOta] = useState(false);
+  const otaDownloadingVersionRef = useRef<string | null>(null);
+
+  const handleSoftReleaseFound = useCallback((info: UpdateReleaseInfo) => {
+    if (isNativeAndroidUpdaterAvailable() && info.webBundleUrl) {
+      if (otaDownloadingVersionRef.current === info.latestVersion) return;
+      otaDownloadingVersionRef.current = info.latestVersion;
+      void downloadOtaWebBundle(info.webBundleUrl, info.latestVersion)
+        .then((bundle) => {
+          setReadyOtaUpdate({ version: info.latestVersion, bundleId: bundle.id });
+        })
+        .catch(() => {
+          otaDownloadingVersionRef.current = null;
+          setSoftUpdate(info);
+        });
+      return;
+    }
+    setSoftUpdate(info);
+  }, []);
   const [welcomeVersion, setWelcomeVersion] = useState<{ previousVersion: string | null } | null>(
     () => {
       const last = getLastWelcomedVersion();
@@ -292,7 +318,7 @@ export function App() {
             void checkLatestRelease()
               .then((info) => {
                 if (info.hasUpdate && !isUpdateDismissed(info.latestVersion)) {
-                  setSoftUpdate(info);
+                  handleSoftReleaseFound(info);
                 }
               })
               .catch(() => {});
@@ -323,7 +349,7 @@ export function App() {
         .then((info) => {
           if (!active) return;
           if (info.hasUpdate && !isUpdateDismissed(info.latestVersion)) {
-            setSoftUpdate(info);
+            handleSoftReleaseFound(info);
           }
         })
         .catch(() => {
@@ -334,7 +360,7 @@ export function App() {
       active = false;
       window.clearTimeout(timer);
     };
-  }, []);
+  }, [handleSoftReleaseFound]);
 
   // Keep on-device bill reminders synced whenever bills update (only if user opted in)
   useEffect(() => {
@@ -1265,6 +1291,40 @@ export function App() {
             ]}
           />
         </header>
+
+        {readyOtaUpdate && (
+          <Glass className="mx-4 mb-2 shrink-0 flex items-center justify-between gap-2 rounded-2xl px-3.5 py-2 text-xs font-medium text-[#1C1C1E]">
+            <span className="min-w-0 truncate">
+              Keeper <span className="font-semibold">v{readyOtaUpdate.version}</span> is ready
+            </span>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                disabled={restartingOta}
+                onClick={() => {
+                  setRestartingOta(true);
+                  void activateOtaBundle(readyOtaUpdate.bundleId).catch(() => {
+                    setRestartingOta(false);
+                  });
+                }}
+                className="rounded-full bg-[#1C1C1E] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#2C2C30] disabled:opacity-50 cursor-pointer"
+              >
+                {restartingOta ? "Updating..." : "Restart"}
+              </button>
+              <button
+                type="button"
+                aria-label="Dismiss update banner"
+                onClick={() => {
+                  dismissUpdateVersion(readyOtaUpdate.version);
+                  setReadyOtaUpdate(null);
+                }}
+                className="rounded-full p-1 text-[#52525B] hover:bg-stone-900/10 cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </Glass>
+        )}
 
         {isOffline && (
           <Glass className="mx-4 mb-2 shrink-0 flex items-center gap-2 rounded-2xl px-3.5 py-2 text-xs font-medium text-[#8F703F]">
