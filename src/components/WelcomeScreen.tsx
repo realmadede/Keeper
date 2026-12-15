@@ -176,17 +176,19 @@ export function WelcomeScreen({
               Have a household invite key or link?
             </label>
             <div className="flex items-center gap-2">
-              <SoftInput
-                type="text"
-                placeholder="Paste invite code or link"
-                value={inviteInput}
-                onValueChange={(v) => {
-                  setInviteInput(v);
-                  if (inviteError) setInviteError(null);
-                }}
-                icon={<Key className="h-4 w-4" />}
-                className="flex-1"
-              />
+              <div className="min-w-0 flex-1">
+                <SoftInput
+                  type="text"
+                  placeholder="Paste invite code or link"
+                  value={inviteInput}
+                  onValueChange={(v) => {
+                    setInviteInput(v);
+                    if (inviteError) setInviteError(null);
+                  }}
+                  icon={<Key className="h-4 w-4" />}
+                  className="w-full"
+                />
+              </div>
               <SoftButton
                 type="submit"
                 variant="filled"
