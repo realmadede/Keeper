@@ -1,1 +1,1 @@
-- Faster, lightweight background updates (under 0.5 MB instead of redownloading the full app).
+- Cleaner pop-up forms with hidden scrollbars.
