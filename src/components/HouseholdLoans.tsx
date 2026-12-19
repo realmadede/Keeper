@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { Button, Combobox, Input } from "glisse";
+import { Button, Input, Select } from "glisse";
 import { Check, CircleDollarSign, Clock3, HandCoins, X } from "lucide-react";
 import { formatTZS } from "../lib/format";
 import type {
@@ -148,15 +148,17 @@ export function HouseholdLoans({
           className="keeper-segmented-2"
         />
         {source === "member" && (
-          <Combobox
+          <Select
             aria-label="Choose a roommate to borrow from"
-            placeholder="Choose a roommate"
             value={lenderUserId}
-            onValueChange={(value) => setLenderUserId(value ?? "")}
-            items={otherMembers.map((member) => ({
-              value: member.user_id,
-              label: member.profile.full_name,
-            }))}
+            onValueChange={setLenderUserId}
+            items={[
+              { value: "", label: "Choose a roommate", disabled: true },
+              ...otherMembers.map((member) => ({
+                value: member.user_id,
+                label: member.profile.full_name,
+              })),
+            ]}
             size="md"
             className="w-full"
           />
