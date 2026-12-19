@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Button, Dialog, Input, Select } from "glisse";
+import { Button, Combobox, Dialog, Input } from "glisse";
 import {
   AlertTriangle,
   Bell,
@@ -1526,12 +1526,14 @@ export function BudgetView({
                       : `Every ${JS_DAY_SHORT[weekStartOverride]}`}
                   </span>
                 </div>
-                <Select
+                <Combobox
                   aria-label="7-day week starts on"
+                  placeholder="Choose a week start"
                   value={weekStartOverride === null ? "auto" : String(weekStartOverride)}
-                  onValueChange={(value) =>
-                    onChangeWeekStart(value === "auto" ? null : Number(value))
-                  }
+                  onValueChange={(value) => {
+                    if (value === "auto") onChangeWeekStart(null);
+                    else if (value !== null) onChangeWeekStart(Number(value));
+                  }}
                   items={[
                     { value: "auto", label: `Auto (${JS_DAY_SHORT[autoStartDay]})` },
                     ...WEEKDAY_ORDER.map((dayIdx) => ({
