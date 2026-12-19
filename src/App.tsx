@@ -110,7 +110,6 @@ const TAB_ORDER: ActiveTab[] = ["overview", "ledger", "budget", "household", "ac
 const PENDING_JOIN_KEY = "keeper_pending_join_code";
 const PENDING_VERIFY_KEY = "keeper_pending_verify_code";
 const LAST_SEEN_PREFIX = "keeper_last_seen_v1:";
-const WEEK_START_PREFIX = "keeper_week_start_v1:";
 
 const TAB_TITLES: Record<ActiveTab, string> = {
   overview: "Household overview",
@@ -185,7 +184,6 @@ export function App() {
   );
   const autoJoinedCodeRef = useRef<string | null>(null);
   const [lastSeenAt, setLastSeenAt] = useState<string | null>(null);
-  const [weekStartOverride, setWeekStartOverride] = useState<number | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const [isOffline, setIsOffline] = useState(() =>
@@ -339,48 +337,23 @@ export function App() {
     return ids;
   }, [lastSeenAt, store.profile, store.transactions]);
 
-  // Load saved custom week-start day override for this household (or null for auto from first entry)
-  useEffect(() => {
-    const hid = store.household?.id;
-    if (!hid) {
-      setWeekStartOverride(null);
-      return;
-    }
-    try {
-      const raw = localStorage.getItem(`${WEEK_START_PREFIX}${hid}`);
-      if (raw !== null && raw !== "") {
-        const parsed = Number(raw);
-        if (Number.isInteger(parsed) && parsed >= 0 && parsed <= 6) {
-          setWeekStartOverride(parsed);
-          return;
-        }
-      }
-    } catch {
-      // Ignore storage read errors
-    }
-    setWeekStartOverride(null);
-  }, [store.household?.id]);
+  // 7-day week start is shared on the household (web + app + every roommate see the same cycle)
+  const weekStartOverride = store.household?.week_start_day ?? null;
 
   const handleChangeWeekStart = useCallback(
-    (day: number | null) => {
-      setWeekStartOverride(day);
-      const hid = store.household?.id;
-      if (hid) {
-        try {
-          const key = `${WEEK_START_PREFIX}${hid}`;
-          if (day === null) localStorage.removeItem(key);
-          else localStorage.setItem(key, String(day));
-        } catch {
-          // Ignore storage write errors
+    async (day: number | null) => {
+      try {
+        await store.updateWeekStart(day);
+        if (day === null) {
+          showToast("Fresh week cycle started — auto from first entry");
+        } else {
+          showToast(`Fresh 7-day week started — now every ${JS_DAY_SHORT[day]}`);
         }
-      }
-      if (day === null) {
-        showToast("Week cycle set to auto from first entry");
-      } else {
-        showToast(`7-day week now starts on ${JS_DAY_SHORT[day]}`);
+      } catch {
+        // Error surfaced via store.error
       }
     },
-    [showToast, store.household?.id],
+    [showToast, store],
   );
 
   const weekStartInfo = useMemo(
@@ -446,6 +419,7 @@ export function App() {
       weekStartInfo.startDay,
       store.household.weekly_budget_target,
       store.household.weekly_boosts,
+      store.household.week_cycle_start,
     );
   }, [periodKey, store.household, store.members, store.transactions, weekStartInfo.startDay]);
 
@@ -473,6 +447,7 @@ export function App() {
       weekStartInfo.startDay,
       store.household.weekly_budget_target,
       store.household.weekly_boosts,
+      store.household.week_cycle_start,
     );
     const evalPlan = evaluateOverspendPlan(
       store.household.overspend_plan,
@@ -528,6 +503,7 @@ export function App() {
       weekStartInfo.startDay,
       store.household.weekly_budget_target,
       store.household.weekly_boosts,
+      store.household.week_cycle_start,
     );
     const evalPlan = evaluateOverspendPlan(
       store.household.overspend_plan,

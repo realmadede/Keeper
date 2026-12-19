@@ -5,6 +5,7 @@ import {
   computeMemberTotals,
   computeMonthlyRecap,
   computePeriodSummary,
+  computeWeekCycleStartISO,
   computeWeeklySummary,
   computeWhoOwesWhom,
   getBillDueStatus,
@@ -757,6 +758,76 @@ describe("computeMemberTotals", () => {
     expect(amani.netPayback).toBe(-8000);
     expect(neema.billsPaid).toBe(18000);
     expect(neema.netPayback).toBe(8000);
+  });
+});
+
+describe("computeWeekCycleStartISO", () => {
+  it("returns today when today is the chosen weekday and the latest such day otherwise", () => {
+    expect(computeWeekCycleStartISO(6, new Date(2026, 11, 19))).toBe("2026-12-19"); // Sat -> today
+    expect(computeWeekCycleStartISO(6, new Date(2026, 11, 21))).toBe("2026-12-19"); // Mon -> last Sat
+    expect(computeWeekCycleStartISO(3, new Date(2026, 11, 19))).toBe("2026-12-16"); // Sat -> last Wed
+  });
+});
+
+describe("computePeriodSummary fresh-start week cycle", () => {
+  const SAT_MEMBERS: HouseholdMember[] = ["u1", "u2", "u3"].map((id, i) => ({
+    household_id: "h1",
+    user_id: id,
+    role: i === 0 ? "admin" : "member",
+    joined_at: "2026-11-01T00:00:00Z",
+    profile: {
+      id,
+      full_name: `Member ${i + 1}`,
+      email: `${id}@example.com`,
+      avatar_color: "#BFA377",
+    },
+  }));
+  const contribution = (id: string, by: string, amount: number, date: string): Transaction => ({
+    id,
+    household_id: "h1",
+    recorded_by: by,
+    paid_by: by,
+    type: "contribution",
+    amount,
+    category: "contribution",
+    description: "Weekly contribution",
+    transaction_date: date,
+    created_at: `${date}T09:00:00Z`,
+  });
+  // Old Wed-start history: everyone paid in early Dec, then a quiet Wed Dec 16 week; reset to Sat on Dec 19
+  const txns: Transaction[] = [
+    contribution("a", "u1", 15000, "2026-12-02"),
+    contribution("b", "u2", 15000, "2026-12-02"),
+    contribution("c", "u3", 15000, "2026-12-02"),
+    contribution("d", "u3", 20000, "2026-12-19"),
+  ];
+  const saturday = new Date(2026, 11, 19);
+
+  it("without a fresh-start date, old Wednesday weeks create a phantom prior shortfall", () => {
+    const summary = computePeriodSummary(txns, SAT_MEMBERS, 15000, "this_week", saturday, 6, 45000);
+    const u3 = summary.memberStatuses.find((m) => m.member.user_id === "u3")!;
+    expect(u3.priorShortfall).toBeGreaterThan(0);
+  });
+
+  it("with a fresh-start date of today, earlier weeks no longer deduct or carry over", () => {
+    const summary = computeWeeklySummary(
+      txns,
+      SAT_MEMBERS,
+      15000,
+      0,
+      saturday,
+      6,
+      45000,
+      null,
+      "2026-12-19",
+    );
+    const u1 = summary.memberStatuses.find((m) => m.member.user_id === "u1")!;
+    const u3 = summary.memberStatuses.find((m) => m.member.user_id === "u3")!;
+    expect(u1.priorShortfall).toBe(0);
+    expect(u1.remainingDue).toBe(15000);
+    expect(u3.priorShortfall).toBe(0);
+    expect(u3.contributedThisWeek).toBe(20000);
+    expect(u3.advanceBalance).toBe(5000); // 20k - 15k share, 5k saved for next week
   });
 });
 

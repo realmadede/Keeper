@@ -1782,3 +1782,12 @@ $$;
 
 revoke all on function public.verify_statement_verification(uuid, text) from public, anon, authenticated;
 grant execute on function public.verify_statement_verification(uuid, text) to authenticated;
+
+-- =========================================================================
+-- 19. Shared Week Start & Fresh-Start Date
+-- =========================================================================
+
+alter table public.households
+  add column if not exists week_start_day smallint
+    check (week_start_day is null or week_start_day between 0 and 6),
+  add column if not exists week_cycle_start date;

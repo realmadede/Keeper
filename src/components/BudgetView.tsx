@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Button, Dialog, Input } from "glisse";
+import { Button, Dialog, Input, Select } from "glisse";
 import {
   AlertTriangle,
   Bell,
@@ -1526,36 +1526,22 @@ export function BudgetView({
                       : `Every ${JS_DAY_SHORT[weekStartOverride]}`}
                   </span>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => onChangeWeekStart(null)}
-                    className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                      weekStartOverride === null
-                        ? "bg-[#1C1C1E] text-white"
-                        : "border border-stone-900/10 bg-[#F6F5F2] text-[#52525B] hover:text-[#1C1C1E]"
-                    }`}
-                  >
-                    Auto ({JS_DAY_SHORT[autoStartDay]})
-                  </button>
-                  {WEEKDAY_ORDER.map((dayIdx) => {
-                    const active = weekStartOverride === dayIdx;
-                    return (
-                      <button
-                        key={dayIdx}
-                        type="button"
-                        onClick={() => onChangeWeekStart(dayIdx)}
-                        className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                          active
-                            ? "bg-[#1C1C1E] text-white"
-                            : "border border-stone-900/10 bg-[#F6F5F2] text-[#52525B] hover:text-[#1C1C1E]"
-                        }`}
-                      >
-                        {JS_DAY_SHORT[dayIdx]}
-                      </button>
-                    );
-                  })}
-                </div>
+                <Select
+                  aria-label="7-day week starts on"
+                  value={weekStartOverride === null ? "auto" : String(weekStartOverride)}
+                  onValueChange={(value) =>
+                    onChangeWeekStart(value === "auto" ? null : Number(value))
+                  }
+                  items={[
+                    { value: "auto", label: `Auto (${JS_DAY_SHORT[autoStartDay]})` },
+                    ...WEEKDAY_ORDER.map((dayIdx) => ({
+                      value: String(dayIdx),
+                      label: JS_DAY_SHORT[dayIdx],
+                    })),
+                  ]}
+                  size="md"
+                  className="w-full"
+                />
               </div>
 
               <SoftButton
