@@ -44,6 +44,8 @@ create table if not exists public.households (
   weekly_budget_target bigint not null default 200000 check (weekly_budget_target between 0 and 10000000000),
   member_weekly_share bigint not null default 50000 check (member_weekly_share between 0 and 10000000000),
   invite_code text not null unique default public.generate_invite_code(),
+  week_start_day smallint check (week_start_day is null or week_start_day between 0 and 6),
+  week_cycle_start date,
   created_by uuid references public.profiles(id) on delete set null,
   created_at timestamptz not null default now()
 );
@@ -1466,8 +1468,8 @@ insert into public.app_config (
 )
 values (
   1,
-  '1.5.7',
-  'Keeper 1.5.7 adds partial debt payments. Update to continue using Keeper.',
+  '1.6.5',
+  'Keeper 1.6.5 starts fresh weekly contribution cycles. Update to continue using Keeper.',
   'https://github.com/realmadede/Keeper/releases/latest/download/Keeper.apk',
   now()
 )

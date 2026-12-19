@@ -84,6 +84,8 @@ export interface Household {
   overspend_plan?: OverspendRecoveryPlan | null;
   surplus_plan?: WeeklySurplusPlan | null;
   weekly_boosts?: WeeklyBoostEntry[] | null;
+  week_start_day?: number | null;
+  week_cycle_start?: string | null;
 }
 
 export interface HouseholdMember {

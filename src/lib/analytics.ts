@@ -135,6 +135,21 @@ export function resolveWeekStartDay(
   return { startDay: autoDay, autoDay, isManual: false };
 }
 
+/**
+ * Fresh-start date for a newly chosen week start weekday: the most recent date (today or
+ * earlier) that falls on that weekday, i.e. the start of the cycle that contains today.
+ */
+export function computeWeekCycleStartISO(startDay: number, referenceDate = new Date()): string {
+  const normalized = ((startDay % 7) + 7) % 7;
+  const delta = (referenceDate.getDay() - normalized + 7) % 7;
+  const start = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate() - delta,
+  );
+  return toISODate(start);
+}
+
 export function getMonthKey(date = new Date()): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, "0");
@@ -439,6 +454,7 @@ export function computePeriodSummary(
   startDayOfWeek = 1,
   weeklyBudgetTarget?: number,
   weeklyBoosts?: WeeklyBoostEntry[] | null,
+  cycleStartISO?: string | null,
 ): WeeklySummary {
   const normalizedStart = ((startDayOfWeek % 7) + 7) % 7;
   const currentPeriod = getPeriodWindow(periodKey, referenceDate, normalizedStart);
@@ -574,8 +590,12 @@ export function computePeriodSummary(
     return `${y}-${m}-${d}`;
   };
 
+  const freshStartISO =
+    cycleStartISO && /^\d{4}-\d{2}-\d{2}$/.test(cycleStartISO) ? cycleStartISO : null;
   const priorTransactions = transactions.filter(
-    (t) => t.transaction_date < currentPeriod.startISO,
+    (t) =>
+      t.transaction_date < currentPeriod.startISO &&
+      (!freshStartISO || t.transaction_date >= freshStartISO),
   );
   let earliestPriorISO: string | null = null;
   for (const t of priorTransactions) {
@@ -618,12 +638,14 @@ export function computePeriodSummary(
     let priorShortfall = 0;
     if (memberWeeklyShare > 0 && priorContributed > 0 && earliestPriorISO) {
       const joinedISO = member.joined_at ? member.joined_at.slice(0, 10) : earliestPriorISO;
-      const anchorISO =
+      const rawAnchorISO =
         earliestMemberPriorISO && earliestMemberPriorISO < joinedISO
           ? earliestMemberPriorISO
           : joinedISO > earliestPriorISO
             ? joinedISO
             : earliestPriorISO;
+      const anchorISO =
+        freshStartISO && rawAnchorISO < freshStartISO ? freshStartISO : rawAnchorISO;
       if (anchorISO < currentPeriod.startISO) {
         const elapsedWeeks = Math.max(
           1,
@@ -730,6 +752,7 @@ export function computeWeeklySummary(
   startDayOfWeek = 1,
   weeklyBudgetTarget?: number,
   weeklyBoosts?: WeeklyBoostEntry[] | null,
+  cycleStartISO?: string | null,
 ): WeeklySummary {
   const key: PeriodKey =
     weekOffset === 0 ? "this_week" : weekOffset === -1 ? "last_week" : "two_weeks_ago";
@@ -742,6 +765,7 @@ export function computeWeeklySummary(
     startDayOfWeek,
     weeklyBudgetTarget,
     weeklyBoosts,
+    cycleStartISO,
   );
 }
 

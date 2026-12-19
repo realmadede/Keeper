@@ -5,6 +5,7 @@ import {
   computeMemberTotals,
   computeMonthlyRecap,
   computePeriodSummary,
+  computeWeekCycleStartISO,
   computeWeeklySummary,
   computeWhoOwesWhom,
   getBillDueStatus,
@@ -757,6 +758,67 @@ describe("computeMemberTotals", () => {
     expect(amani.netPayback).toBe(-8000);
     expect(neema.billsPaid).toBe(18000);
     expect(neema.netPayback).toBe(8000);
+  });
+});
+
+describe("fresh-start week cycles", () => {
+  const members: HouseholdMember[] = ["u1", "u2", "u3"].map((id, i) => ({
+    household_id: "h1",
+    user_id: id,
+    role: i === 0 ? "admin" : "member",
+    joined_at: "2026-11-01T00:00:00Z",
+    profile: {
+      id,
+      full_name: `Member ${i + 1}`,
+      email: `${id}@example.com`,
+      avatar_color: "#BFA377",
+    },
+  }));
+  const contribution = (id: string, by: string, amount: number, date: string): Transaction => ({
+    id,
+    household_id: "h1",
+    recorded_by: by,
+    paid_by: by,
+    type: "contribution",
+    amount,
+    category: "contribution",
+    description: "Weekly contribution",
+    transaction_date: date,
+    created_at: `${date}T09:00:00Z`,
+  });
+  const transactions: Transaction[] = [
+    contribution("old-1", "u1", 15000, "2026-12-02"),
+    contribution("old-2", "u2", 15000, "2026-12-02"),
+    contribution("old-3", "u3", 15000, "2026-12-02"),
+    contribution("current", "u3", 20000, "2026-12-19"),
+  ];
+  const saturday = new Date(2026, 11, 19);
+
+  it("uses the chosen weekday's most recent date as the fresh cycle start", () => {
+    expect(computeWeekCycleStartISO(6, saturday)).toBe("2026-12-19");
+    expect(computeWeekCycleStartISO(3, saturday)).toBe("2026-12-16");
+  });
+
+  it("does not apply prior-week shortfall to contributions after a fresh start", () => {
+    const summary = computeWeeklySummary(
+      transactions,
+      members,
+      15000,
+      0,
+      saturday,
+      6,
+      45000,
+      null,
+      "2026-12-19",
+    );
+    const u1 = summary.memberStatuses.find((member) => member.member.user_id === "u1")!;
+    const u3 = summary.memberStatuses.find((member) => member.member.user_id === "u3")!;
+
+    expect(u1.priorShortfall).toBe(0);
+    expect(u1.remainingDue).toBe(15000);
+    expect(u3.priorShortfall).toBe(0);
+    expect(u3.contributedThisWeek).toBe(20000);
+    expect(u3.advanceBalance).toBe(5000);
   });
 });
 

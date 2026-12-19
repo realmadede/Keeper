@@ -3,9 +3,12 @@ import { Browser } from "@capacitor/browser";
 import { Capacitor } from "@capacitor/core";
 import {
   allocateDebtPayment,
+  computeWeekCycleStartISO,
   computeWhoOwesWhom,
   getDebtItemPaymentStatus,
+  JS_DAY_FULL,
   getMonthKey,
+  resolveWeekStartDay,
   type DebtPaymentTarget,
 } from "../lib/analytics";
 import type { KeeperBackupPayload } from "../lib/backup";
@@ -186,6 +189,7 @@ export interface KeeperStore {
   }) => Promise<{ fullySettled: boolean; remainingAfter: number }>;
   deleteBill: (id: string) => Promise<void>;
   updateBudget: (weeklyBudget: number, memberShare: number) => Promise<void>;
+  updateWeekStart: (day: number | null) => Promise<void>;
   updateOverspendPlan: (plan: OverspendRecoveryPlan | null) => Promise<void>;
   updateSurplusPlan: (plan: WeeklySurplusPlan | null) => Promise<void>;
   setWeeklyBoost: (entry: WeeklyBoostEntry | null, weekStartISO: string) => Promise<void>;
@@ -3179,6 +3183,42 @@ export function useKeeperStore(): KeeperStore {
     [bills, fetchHouseholdBundle, isDemoMode, profile, recordActivityLog],
   );
 
+  const updateWeekStart = useCallback(
+    async (day: number | null) => {
+      setError(null);
+      if (!household) return;
+      const resolvedDay =
+        day ?? resolveWeekStartDay(transactions, household.created_at).startDay;
+      const nextCycleStart = computeWeekCycleStartISO(resolvedDay, new Date());
+      const patch = { week_start_day: day, week_cycle_start: nextCycleStart };
+
+      if (isDemoMode) {
+        setHousehold((prev) => (prev ? { ...prev, ...patch } : prev));
+        return;
+      }
+
+      if (!supabase || !profile) return;
+      const { error: err } = await supabase
+        .from("households")
+        .update(patch)
+        .eq("id", household.id);
+      if (err) {
+        setError(err.message);
+        throw err;
+      }
+      setHousehold((prev) => (prev ? { ...prev, ...patch } : prev));
+      void recordActivityLog(
+        "update_week_start",
+        "budget",
+        `Started a fresh 7-day week cycle ${
+          day === null ? "automatically" : `every ${JS_DAY_FULL[day]}`
+        } from ${nextCycleStart}`,
+      );
+      await fetchHouseholdBundle(profile.id);
+    },
+    [fetchHouseholdBundle, household, isDemoMode, profile, recordActivityLog, transactions],
+  );
+
   const updateBudget = useCallback(
     async (weeklyBudget: number, memberShare: number) => {
       setError(null);
@@ -3774,6 +3814,7 @@ export function useKeeperStore(): KeeperStore {
     recordDebtPayment,
     deleteBill,
     updateBudget,
+    updateWeekStart,
     updateOverspendPlan,
     updateSurplusPlan,
     setWeeklyBoost,

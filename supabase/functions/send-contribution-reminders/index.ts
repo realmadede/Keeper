@@ -168,7 +168,9 @@ Deno.serve(async (req: Request) => {
 
   const { data: households } = await supabaseAdmin
     .from("households")
-    .select("id, name, member_weekly_share, weekly_boosts, created_at");
+    .select(
+      "id, name, member_weekly_share, weekly_boosts, week_start_day, week_cycle_start, created_at",
+    );
 
   let totalSent = 0;
   let totalBillPushesSent = 0;
@@ -506,8 +508,17 @@ Deno.serve(async (req: Request) => {
     const earliestISO = allTxRows?.[0]?.transaction_date
       ? String(allTxRows[0].transaction_date)
       : null;
-    const startDay = resolveStartWeekday(earliestISO, String(hh.created_at || ""));
+    const storedStartDay = hh.week_start_day == null ? Number.NaN : Number(hh.week_start_day);
+    const startDay =
+      Number.isInteger(storedStartDay) && storedStartDay >= 0 && storedStartDay <= 6
+        ? storedStartDay
+        : resolveStartWeekday(earliestISO, String(hh.created_at || ""));
     const cycle = getWeekCycleInfo(todayEAT, startDay);
+    const freshStartISO =
+      typeof hh.week_cycle_start === "string" &&
+      /^\d{4}-\d{2}-\d{2}$/.test(hh.week_cycle_start)
+        ? hh.week_cycle_start
+        : null;
 
     if (cycle.dayIndex !== 2 && cycle.dayIndex !== 4 && cycle.dayIndex !== 6) {
       totalSkipped += 1;
@@ -540,7 +551,7 @@ Deno.serve(async (req: Request) => {
       const countsAsContribution =
         tx.type === "contribution" ||
         (tx.type === "expense" && String(tx.funding_source || "pool") === "own_pocket");
-      if (txDate < cycle.startISO) {
+      if (txDate < cycle.startISO && (!freshStartISO || txDate >= freshStartISO)) {
         if (!earliestPriorISO || txDate < earliestPriorISO) earliestPriorISO = txDate;
         if (countsAsContribution) {
           const uid = String(tx.paid_by ?? tx.recorded_by ?? "");
