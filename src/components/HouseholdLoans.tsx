@@ -162,7 +162,7 @@ export function HouseholdLoans({
           <div className="flex w-full min-w-0 items-center gap-1.5">
             <Glass className="min-w-0 flex-1 truncate rounded-xl px-3 py-1.5 text-xs font-medium text-[#1C1C1E]">
               {selectedLender?.profile.full_name ??
-                (otherMembers.length > 0 ? "Choose a roommate" : "No other roommates")}
+                (otherMembers.length > 0 ? "Select name" : "No other roommates")}
             </Glass>
             {otherMembers.length > 0 && (
               <Menu
