@@ -58,6 +58,7 @@
 18. `20261219000100_household_week_cycle.sql` — Shared week-start and fresh-cycle settings.
 19. `20261219000200_app_config_min_version_1_6_5.sql`, `20261219000300_app_config_min_version_1_6_6.sql`, and `20261219000400_app_config_min_version_1_6_7.sql` — Android minimum-version updates.
 20. `20261219000500_household_loans.sql` — Permission-checked pool/member loans, repayment confirmation, and targeted push triggers.
+21. `20261219000600_app_config_min_version_1_6_8.sql` — Sets the Android minimum supported version to 1.6.8 after the APK release is live.
 
 ---
 
