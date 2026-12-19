@@ -160,7 +160,7 @@ export function HouseholdLoans({
         />
         {source === "member" && (
           <div className="flex w-full min-w-0 items-center gap-1.5">
-            <Glass className="min-w-0 flex-1 truncate rounded-xl px-3 py-1.5 text-xs font-medium text-[#1C1C1E]">
+            <Glass className="min-w-0 w-2/5 flex-none truncate rounded-xl px-3 py-1.5 text-xs font-medium text-[#1C1C1E]">
               {selectedLender?.profile.full_name ??
                 (otherMembers.length > 0 ? "Select name" : "No other roommates")}
             </Glass>
