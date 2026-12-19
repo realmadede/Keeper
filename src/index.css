@@ -41,7 +41,8 @@
 .lg-sheet::-webkit-scrollbar,
 .lg-sheet *::-webkit-scrollbar,
 .lg-sidebar::-webkit-scrollbar,
-.lg-sidebar *::-webkit-scrollbar {
+.lg-sidebar *::-webkit-scrollbar,
+.lg-combobox-list::-webkit-scrollbar {
   display: none !important;
   width: 0 !important;
   height: 0 !important;
@@ -53,7 +54,8 @@
 .lg-sheet,
 .lg-sheet *,
 .lg-sidebar,
-.lg-sidebar * {
+.lg-sidebar *,
+.lg-combobox-list {
   -ms-overflow-style: none !important;
   scrollbar-width: none !important;
 }
