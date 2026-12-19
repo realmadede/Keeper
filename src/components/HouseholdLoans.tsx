@@ -167,7 +167,7 @@ export function HouseholdLoans({
             {otherMembers.length > 0 && (
               <Menu
                 aria-label="Choose a roommate"
-                align="start"
+                align="end"
                 icon={<ChevronDown className="h-4 w-4 text-[#1C1C1E]" />}
                 items={roommateMenuItems}
               />
