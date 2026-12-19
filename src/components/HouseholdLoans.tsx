@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { Button, Input, Select } from "glisse";
-import { Check, CircleDollarSign, Clock3, HandCoins, X } from "lucide-react";
+import { Button, Glass, Input, Menu, type MenuEntry } from "glisse";
+import { Check, ChevronDown, CircleDollarSign, Clock3, HandCoins, UserRound, X } from "lucide-react";
 import { formatTZS } from "../lib/format";
 import type {
   Household,
@@ -70,6 +70,17 @@ export function HouseholdLoans({
     () => members.filter((member) => member.user_id !== profile.id),
     [members, profile.id],
   );
+  const selectedLender = otherMembers.find((member) => member.user_id === lenderUserId);
+  const roommateMenuItems: MenuEntry[] = otherMembers.map((member) => ({
+    label: member.profile.full_name,
+    icon:
+      member.user_id === lenderUserId ? (
+        <Check className="h-3.5 w-3.5" />
+      ) : (
+        <UserRound className="h-3.5 w-3.5" />
+      ),
+    onSelect: () => setLenderUserId(member.user_id),
+  }));
   const isAdmin = members.some(
     (member) => member.user_id === profile.id && member.role === "admin",
   );
@@ -148,20 +159,20 @@ export function HouseholdLoans({
           className="keeper-segmented-2"
         />
         {source === "member" && (
-          <Select
-            aria-label="Choose a roommate to borrow from"
-            value={lenderUserId}
-            onValueChange={setLenderUserId}
-            items={[
-              { value: "", label: "Choose a roommate", disabled: true },
-              ...otherMembers.map((member) => ({
-                value: member.user_id,
-                label: member.profile.full_name,
-              })),
-            ]}
-            size="md"
-            className="w-full"
-          />
+          <div className="flex w-full min-w-0 items-center gap-1.5">
+            <Glass className="min-w-0 flex-1 truncate rounded-xl px-3 py-1.5 text-xs font-medium text-[#1C1C1E]">
+              {selectedLender?.profile.full_name ??
+                (otherMembers.length > 0 ? "Choose a roommate" : "No other roommates")}
+            </Glass>
+            {otherMembers.length > 0 && (
+              <Menu
+                aria-label="Choose a roommate"
+                align="start"
+                icon={<ChevronDown className="h-4 w-4 text-[#1C1C1E]" />}
+                items={roommateMenuItems}
+              />
+            )}
+          </div>
         )}
         <Input
           type="number"
