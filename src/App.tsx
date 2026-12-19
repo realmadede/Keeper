@@ -68,6 +68,7 @@ const StatementVerifyModal = lazy(() =>
 import { useKeeperStore, type TransactionInput } from "./hooks/useKeeperStore";
 import {
   computeMonthlyRecap,
+  computePoolLoanCashAdjustment,
   computePeriodSummary,
   getBillDueStatus,
   getPeriodWindow,
@@ -709,8 +710,17 @@ export function App() {
       store.household.weekly_budget_target,
       store.household.weekly_boosts,
       store.household.week_cycle_start,
+      computePoolLoanCashAdjustment(store.householdLoans, store.householdLoanRepayments),
     );
-  }, [periodKey, store.household, store.members, store.transactions, weekStartInfo.startDay]);
+  }, [
+    periodKey,
+    store.household,
+    store.householdLoanRepayments,
+    store.householdLoans,
+    store.members,
+    store.transactions,
+    weekStartInfo.startDay,
+  ]);
 
   const dueSoonBillsCount = useMemo(
     () => store.bills.filter((b) => getBillDueStatus(b).isDueSoon).length,
@@ -1698,6 +1708,9 @@ export function App() {
                   needs={store.needs}
                   debtPayments={store.debtPayments}
                   activityLogs={store.activityLogs}
+                  householdLoans={store.householdLoans}
+                  householdLoanRepayments={store.householdLoanRepayments}
+                  poolCashAvailable={Math.max(0, summary?.allTimeBalance ?? 0)}
                   isDemoMode={store.isDemoMode}
                   realtimeConnected={store.realtimeConnected}
                   onRenameHousehold={store.renameHousehold}
@@ -1711,6 +1724,26 @@ export function App() {
                         ? "Balance settled in full"
                         : `Confirmed ${formatTZS(input.amount)} · ${formatTZS(res.remainingAfter)} left`,
                     );
+                  }}
+                  onRequestHouseholdLoan={async (input) => {
+                    await store.requestHouseholdLoan(input);
+                    showToast("Loan request sent");
+                  }}
+                  onDecideHouseholdLoan={async (loanId, approve) => {
+                    await store.decideHouseholdLoan(loanId, approve);
+                    showToast(approve ? "Loan approved and disbursed" : "Loan request declined");
+                  }}
+                  onRequestHouseholdLoanRepayment={async (loanId, amount, note) => {
+                    await store.requestHouseholdLoanRepayment(loanId, amount, note);
+                    showToast("Repayment sent for receipt confirmation");
+                  }}
+                  onDecideHouseholdLoanRepayment={async (repaymentId, confirm) => {
+                    await store.decideHouseholdLoanRepayment(repaymentId, confirm);
+                    showToast(confirm ? "Repayment confirmed" : "Repayment rejected");
+                  }}
+                  onCancelHouseholdLoanRepayment={async (repaymentId) => {
+                    await store.cancelHouseholdLoanRepayment(repaymentId);
+                    showToast("Pending repayment cancelled");
                   }}
                 />
               </div>

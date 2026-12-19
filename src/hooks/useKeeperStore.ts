@@ -3,6 +3,8 @@ import { Browser } from "@capacitor/browser";
 import { Capacitor } from "@capacitor/core";
 import {
   allocateDebtPayment,
+  computeAllTimeBalance,
+  computePoolLoanCashAdjustment,
   computeWeekCycleStartISO,
   computeWhoOwesWhom,
   getDebtItemPaymentStatus,
@@ -66,6 +68,8 @@ import type {
   ExpenseCategoryId,
   Household,
   HouseholdActivityLog,
+  HouseholdLoan,
+  HouseholdLoanRepayment,
   HouseholdMember,
   HouseholdNeed,
   OverspendRecoveryPlan,
@@ -115,6 +119,8 @@ export interface KeeperStore {
   billPayments: BillPaymentRecord[];
   debtPayments: DebtPayment[];
   activityLogs: HouseholdActivityLog[];
+  householdLoans: HouseholdLoan[];
+  householdLoanRepayments: HouseholdLoanRepayment[];
   enterDemoMode: () => void;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (fullName: string, email: string, password: string) => Promise<void>;
@@ -187,6 +193,20 @@ export interface KeeperStore {
     needId?: string;
     note?: string;
   }) => Promise<{ fullySettled: boolean; remainingAfter: number }>;
+  requestHouseholdLoan: (input: {
+    source: "pool" | "member";
+    lenderUserId: string | null;
+    amount: number;
+    purpose: string;
+  }) => Promise<void>;
+  decideHouseholdLoan: (loanId: string, approve: boolean) => Promise<void>;
+  requestHouseholdLoanRepayment: (
+    loanId: string,
+    amount: number,
+    note?: string,
+  ) => Promise<void>;
+  decideHouseholdLoanRepayment: (repaymentId: string, confirm: boolean) => Promise<void>;
+  cancelHouseholdLoanRepayment: (repaymentId: string) => Promise<void>;
   deleteBill: (id: string) => Promise<void>;
   updateBudget: (weeklyBudget: number, memberShare: number) => Promise<void>;
   updateWeekStart: (day: number | null) => Promise<void>;
@@ -225,10 +245,19 @@ export interface KeeperStore {
 
 const DEMO_STORAGE_KEY = "keeper_demo_state_v1";
 
-type DemoState = ReturnType<typeof createDemoSeed> & { debtPayments: DebtPayment[] };
+type DemoState = ReturnType<typeof createDemoSeed> & {
+  debtPayments: DebtPayment[];
+  householdLoans: HouseholdLoan[];
+  householdLoanRepayments: HouseholdLoanRepayment[];
+};
 
 function loadDemoState(): DemoState {
-  const fresh = createDemoSeed();
+  const fresh: DemoState = {
+    ...createDemoSeed(),
+    debtPayments: [],
+    householdLoans: [],
+    householdLoanRepayments: [],
+  };
   try {
     const raw = localStorage.getItem(DEMO_STORAGE_KEY);
     if (raw) {
@@ -240,6 +269,10 @@ function loadDemoState(): DemoState {
           needs: Array.isArray(parsed.needs) ? parsed.needs : fresh.needs,
           bills: Array.isArray(parsed.bills) ? parsed.bills : fresh.bills,
           debtPayments: Array.isArray(parsed.debtPayments) ? parsed.debtPayments : [],
+          householdLoans: Array.isArray(parsed.householdLoans) ? parsed.householdLoans : [],
+          householdLoanRepayments: Array.isArray(parsed.householdLoanRepayments)
+            ? parsed.householdLoanRepayments
+            : [],
         } as DemoState;
       }
     }
@@ -370,6 +403,12 @@ export function useKeeperStore(): KeeperStore {
   const [activityLogs, setActivityLogs] = useState<HouseholdActivityLog[]>(
     () => bootSnap?.activityLogs ?? [],
   );
+  const [householdLoans, setHouseholdLoans] = useState<HouseholdLoan[]>(
+    () => bootSnap?.householdLoans ?? [],
+  );
+  const [householdLoanRepayments, setHouseholdLoanRepayments] = useState<
+    HouseholdLoanRepayment[]
+  >(() => bootSnap?.householdLoanRepayments ?? []);
   const snapshotSyncReadyRef = useRef(false);
 
   const recordActivityLog = useCallback(
@@ -479,6 +518,8 @@ export function useKeeperStore(): KeeperStore {
           if (Array.isArray(cached.activityLogs)) {
             setActivityLogs(cached.activityLogs);
           }
+          setHouseholdLoans(cached.householdLoans ?? []);
+          setHouseholdLoanRepayments(cached.householdLoanRepayments ?? []);
           setPendingSyncCount(loadOfflineQueue().length);
           return true;
         };
@@ -540,12 +581,25 @@ export function useKeeperStore(): KeeperStore {
           setBills([]);
           setBillPayments([]);
           setDebtPayments([]);
+          setHouseholdLoans([]);
+          setHouseholdLoanRepayments([]);
           setActivityLogs([]);
           return;
         }
 
         // Roundtrip 2 (parallelized): all household tables at once (2 RTTs total instead of 4)
-        const [householdRes, membersRes, txRes, needsRes, billsRes, bpRes, actRes, debtPayRes] =
+        const [
+          householdRes,
+          membersRes,
+          txRes,
+          needsRes,
+          billsRes,
+          bpRes,
+          actRes,
+          debtPayRes,
+          householdLoansRes,
+          loanRepaymentsRes,
+        ] =
           await Promise.all([
             supabase.from("households").select("*").eq("id", activeHouseholdId).single(),
             supabase
@@ -594,10 +648,27 @@ export function useKeeperStore(): KeeperStore {
               .eq("household_id", activeHouseholdId)
               .order("created_at", { ascending: false })
               .limit(200),
+            supabase
+              .from("household_loans")
+              .select("*")
+              .eq("household_id", activeHouseholdId)
+              .order("created_at", { ascending: false })
+              .limit(300),
+            supabase
+              .from("household_loan_repayments")
+              .select("*, loan:household_loans!inner(household_id)")
+              .eq("loan.household_id", activeHouseholdId)
+              .order("created_at", { ascending: false })
+              .limit(500),
           ]);
 
         if (householdRes.error) {
           if (isLikelyNetworkError(householdRes.error) && hydrateFromCache()) {
+            return;
+          }
+          const loanError = householdLoansRes.error ?? loanRepaymentsRes.error;
+          if (loanError) {
+            setError(loanError.message);
             return;
           }
           setError(householdRes.error.message);
@@ -904,6 +975,48 @@ export function useKeeperStore(): KeeperStore {
           // Ignore if debt_payments table not migrated yet
         }
 
+        const resolvedHouseholdLoans: HouseholdLoan[] = (householdLoansRes.data ?? []).map(
+          (row: Record<string, unknown>) => ({
+            id: String(row.id),
+            household_id: String(row.household_id),
+            source: row.source === "member" ? "member" : "pool",
+            borrower_user_id: String(row.borrower_user_id),
+            lender_user_id: row.lender_user_id ? String(row.lender_user_id) : null,
+            amount: Number(row.amount),
+            purpose: String(row.purpose),
+            status:
+              row.status === "active" ||
+              row.status === "rejected" ||
+              row.status === "settled"
+                ? row.status
+                : "pending",
+            decided_by: row.decided_by ? String(row.decided_by) : null,
+            created_at: String(row.created_at),
+            updated_at: String(row.updated_at),
+          }),
+        );
+        const resolvedLoanRepayments: HouseholdLoanRepayment[] = (
+          loanRepaymentsRes.data ?? []
+        ).map((row: Record<string, unknown>) => ({
+          id: String(row.id),
+          loan_id: String(row.loan_id),
+          amount: Number(row.amount),
+          note: row.note ? String(row.note) : null,
+          status:
+            row.status === "confirmed" ||
+            row.status === "rejected" ||
+            row.status === "cancelled"
+              ? row.status
+              : "pending",
+          recorded_by: String(row.recorded_by),
+          confirmed_by: row.confirmed_by ? String(row.confirmed_by) : null,
+          decided_by: row.decided_by ? String(row.decided_by) : null,
+          created_at: String(row.created_at),
+          updated_at: String(row.updated_at),
+        }));
+        setHouseholdLoans(resolvedHouseholdLoans);
+        setHouseholdLoanRepayments(resolvedLoanRepayments);
+
         // Merge any pending offline-queued entries directly into local arrays before updating state & snapshot
         const queuedForHouse = loadOfflineQueue().filter((q) => q.householdId === activeHouseholdId);
         setPendingSyncCount(loadOfflineQueue().length);
@@ -976,6 +1089,8 @@ export function useKeeperStore(): KeeperStore {
           billPayments: resolvedBillPayments,
           debtPayments: resolvedDebtPayments,
           activityLogs: resolvedActivityLogs,
+          householdLoans: resolvedHouseholdLoans,
+          householdLoanRepayments: resolvedLoanRepayments,
         });
         } catch (err) {
           if (isLikelyNetworkError(err) && hydrateFromCache()) {
@@ -1055,6 +1170,8 @@ export function useKeeperStore(): KeeperStore {
           setNeeds([]);
           setBills([]);
           setBillPayments([]);
+          setHouseholdLoans([]);
+          setHouseholdLoanRepayments([]);
           setDebtPayments([]);
           setActivityLogs([]);
         }
@@ -1175,6 +1292,16 @@ export function useKeeperStore(): KeeperStore {
         { event: "*", schema: "public", table: "debt_payments", filter: `household_id=eq.${householdId}` },
         scheduleSync,
       )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "household_loans", filter: `household_id=eq.${householdId}` },
+        scheduleSync,
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "household_loan_repayments" },
+        scheduleSync,
+      )
       .subscribe((status) => {
         setRealtimeConnected(status === "SUBSCRIBED");
       });
@@ -1203,8 +1330,24 @@ export function useKeeperStore(): KeeperStore {
       billPayments,
       debtPayments,
       activityLogs,
+      householdLoans,
+      householdLoanRepayments,
     });
-  }, [activityLogs, billPayments, bills, debtPayments, household, isDemoMode, loading, members, needs, profile, transactions]);
+  }, [
+    activityLogs,
+    billPayments,
+    bills,
+    debtPayments,
+    household,
+    householdLoanRepayments,
+    householdLoans,
+    isDemoMode,
+    loading,
+    members,
+    needs,
+    profile,
+    transactions,
+  ]);
 
   // Persist demo state to localStorage when in demo mode
   useEffect(() => {
@@ -1212,12 +1355,33 @@ export function useKeeperStore(): KeeperStore {
     try {
       localStorage.setItem(
         DEMO_STORAGE_KEY,
-        JSON.stringify({ currentUser: profile, household, members, transactions, needs, bills, debtPayments }),
+        JSON.stringify({
+          currentUser: profile,
+          household,
+          members,
+          transactions,
+          needs,
+          bills,
+          debtPayments,
+          householdLoans,
+          householdLoanRepayments,
+        }),
       );
     } catch {
       // Ignore storage write errors
     }
-  }, [bills, debtPayments, household, isDemoMode, members, needs, profile, transactions]);
+  }, [
+    bills,
+    debtPayments,
+    household,
+    householdLoanRepayments,
+    householdLoans,
+    isDemoMode,
+    members,
+    needs,
+    profile,
+    transactions,
+  ]);
 
   const enterDemoMode = useCallback(() => {
     const seed = loadDemoState();
@@ -1230,6 +1394,8 @@ export function useKeeperStore(): KeeperStore {
     setNeeds(seed.needs);
     setBills(seed.bills);
     setDebtPayments(seed.debtPayments);
+    setHouseholdLoans(seed.householdLoans);
+    setHouseholdLoanRepayments(seed.householdLoanRepayments);
   }, []);
 
   const refresh = useCallback(async () => {
@@ -3137,6 +3303,306 @@ export function useKeeperStore(): KeeperStore {
     ],
   );
 
+  const requestHouseholdLoan = useCallback(
+    async ({
+      source,
+      lenderUserId,
+      amount,
+      purpose,
+    }: {
+      source: "pool" | "member";
+      lenderUserId: string | null;
+      amount: number;
+      purpose: string;
+    }) => {
+      setError(null);
+      const rounded = Math.round(amount);
+      const cleanPurpose = purpose.trim();
+      if (!profile || !household || !Number.isFinite(rounded) || rounded <= 0 ||
+        cleanPurpose.length === 0 || cleanPurpose.length > 200 ||
+        (source === "member" && (!lenderUserId || lenderUserId === profile.id)) ||
+        (source === "pool" && lenderUserId !== null)) {
+        const message = "Enter a valid loan amount, purpose, and lender.";
+        setError(message);
+        throw new Error(message);
+      }
+
+      const createdAt = new Date().toISOString();
+      if (isDemoMode) {
+        const id = `demo-loan-${Date.now()}`;
+        setHouseholdLoans((previous) => [
+          {
+            id,
+            household_id: household.id,
+            source,
+            borrower_user_id: profile.id,
+            lender_user_id: lenderUserId,
+            amount: rounded,
+            purpose: cleanPurpose,
+            status: "pending",
+            decided_by: null,
+            created_at: createdAt,
+            updated_at: createdAt,
+          },
+          ...previous,
+        ]);
+        return;
+      }
+      if (!supabase) {
+        const message = "Could not request money because the service is unavailable.";
+        setError(message);
+        throw new Error(message);
+      }
+      const { error: rpcError } = await supabase.rpc("request_household_loan", {
+        p_household_id: household.id,
+        p_source: source,
+        p_lender_user_id: lenderUserId,
+        p_amount: rounded,
+        p_purpose: cleanPurpose,
+      });
+      if (rpcError) {
+        setError(rpcError.message);
+        throw rpcError;
+      }
+      await fetchHouseholdBundle(profile.id);
+    },
+    [fetchHouseholdBundle, household, isDemoMode, profile],
+  );
+
+  const decideHouseholdLoan = useCallback(
+    async (loanId: string, approve: boolean) => {
+      setError(null);
+      if (!profile || !household) {
+        const message = "Could not update the loan because the household is unavailable.";
+        setError(message);
+        throw new Error(message);
+      }
+      if (isDemoMode) {
+        const loan = householdLoans.find((item) => item.id === loanId);
+        if (!loan || loan.status !== "pending") {
+          throw new Error("This loan request is no longer pending.");
+        }
+        if (loan.source === "pool") {
+          const isAdmin = members.some(
+            (member) => member.user_id === profile.id && member.role === "admin",
+          );
+          if (!isAdmin) throw new Error("Only a household admin can decide a pool loan.");
+          const available =
+            computeAllTimeBalance(transactions) +
+            computePoolLoanCashAdjustment(householdLoans, householdLoanRepayments);
+          if (approve && available < loan.amount) {
+            throw new Error("The household pool does not have enough available cash.");
+          }
+        } else if (loan.lender_user_id !== profile.id) {
+          throw new Error("Only the requested lender can decide this loan.");
+        }
+        const updatedAt = new Date().toISOString();
+        setHouseholdLoans((previous) =>
+          previous.map((item) =>
+            item.id === loanId
+              ? {
+                  ...item,
+                  status: approve ? "active" : "rejected",
+                  decided_by: profile.id,
+                  updated_at: updatedAt,
+                }
+              : item,
+          ),
+        );
+        return;
+      }
+      if (!supabase) {
+        const message = "Could not update the loan because the service is unavailable.";
+        setError(message);
+        throw new Error(message);
+      }
+      const { error: rpcError } = await supabase.rpc("decide_household_loan", {
+        p_loan_id: loanId,
+        p_approve: approve,
+      });
+      if (rpcError) {
+        setError(rpcError.message);
+        throw rpcError;
+      }
+      await fetchHouseholdBundle(profile.id);
+    },
+    [
+      fetchHouseholdBundle,
+      household,
+      householdLoanRepayments,
+      householdLoans,
+      isDemoMode,
+      members,
+      profile,
+      transactions,
+    ],
+  );
+
+  const requestHouseholdLoanRepayment = useCallback(
+    async (loanId: string, amount: number, note = "") => {
+      setError(null);
+      const rounded = Math.round(amount);
+      const loan = householdLoans.find((item) => item.id === loanId);
+      if (!profile || !loan || loan.borrower_user_id !== profile.id ||
+        loan.status !== "active" || !Number.isFinite(rounded) || rounded <= 0) {
+        const message = "This loan cannot accept that repayment.";
+        setError(message);
+        throw new Error(message);
+      }
+      if (isDemoMode) {
+        const alreadyRepaid = householdLoanRepayments
+          .filter((payment) => payment.loan_id === loanId && payment.status === "confirmed")
+          .reduce((sum, payment) => sum + payment.amount, 0);
+        const pending = householdLoanRepayments
+          .filter((payment) => payment.loan_id === loanId && payment.status === "pending")
+          .reduce((sum, payment) => sum + payment.amount, 0);
+        if (rounded > loan.amount - alreadyRepaid - pending) {
+          throw new Error("This amount is more than the remaining amount available to repay.");
+        }
+        const now = new Date().toISOString();
+        setHouseholdLoanRepayments((previous) => [
+          {
+            id: `demo-repayment-${Date.now()}`,
+            loan_id: loanId,
+            amount: rounded,
+            note: note.trim() || null,
+            status: "pending",
+            recorded_by: profile.id,
+            confirmed_by: null,
+            decided_by: null,
+            created_at: now,
+            updated_at: now,
+          },
+          ...previous,
+        ]);
+        return;
+      }
+      if (!supabase) {
+        const message = "Could not record repayment because the service is unavailable.";
+        setError(message);
+        throw new Error(message);
+      }
+      const { error: rpcError } = await supabase.rpc("request_household_loan_repayment", {
+        p_loan_id: loanId,
+        p_amount: rounded,
+        p_note: note.trim() || null,
+      });
+      if (rpcError) {
+        setError(rpcError.message);
+        throw rpcError;
+      }
+      await fetchHouseholdBundle(profile.id);
+    },
+    [fetchHouseholdBundle, householdLoanRepayments, householdLoans, isDemoMode, profile],
+  );
+
+  const decideHouseholdLoanRepayment = useCallback(
+    async (repaymentId: string, confirm: boolean) => {
+      setError(null);
+      if (!profile) {
+        const message = "Could not confirm repayment because the profile is unavailable.";
+        setError(message);
+        throw new Error(message);
+      }
+      if (isDemoMode) {
+        const repayment = householdLoanRepayments.find((item) => item.id === repaymentId);
+        const loan = householdLoans.find((item) => item.id === repayment?.loan_id);
+        if (!repayment || !loan || repayment.status !== "pending") {
+          throw new Error("This repayment is no longer pending.");
+        }
+        const isAdmin = members.some(
+          (member) => member.user_id === profile.id && member.role === "admin",
+        );
+        const canConfirm =
+          loan.source === "pool" ? isAdmin : loan.lender_user_id === profile.id;
+        if (!canConfirm) {
+          throw new Error("Only the recipient can confirm this repayment.");
+        }
+        const now = new Date().toISOString();
+        const nextRepayments: HouseholdLoanRepayment[] = householdLoanRepayments.map((item) =>
+          item.id === repaymentId
+            ? {
+                ...item,
+                status: confirm ? "confirmed" : "rejected",
+                confirmed_by: confirm ? profile.id : null,
+                decided_by: profile.id,
+                updated_at: now,
+              }
+            : item,
+        );
+        setHouseholdLoanRepayments(nextRepayments);
+        if (confirm) {
+          const totalConfirmed = nextRepayments
+            .filter((item) => item.loan_id === loan.id && item.status === "confirmed")
+            .reduce((sum, item) => sum + item.amount, 0);
+          if (totalConfirmed >= loan.amount) {
+            setHouseholdLoans((previous) =>
+              previous.map((item) =>
+                item.id === loan.id ? { ...item, status: "settled", updated_at: now } : item,
+              ),
+            );
+          }
+        }
+        return;
+      }
+      if (!supabase) {
+        const message = "Could not update repayment because the service is unavailable.";
+        setError(message);
+        throw new Error(message);
+      }
+      const { error: rpcError } = await supabase.rpc("decide_household_loan_repayment", {
+        p_repayment_id: repaymentId,
+        p_confirm: confirm,
+      });
+      if (rpcError) {
+        setError(rpcError.message);
+        throw rpcError;
+      }
+      await fetchHouseholdBundle(profile.id);
+    },
+    [fetchHouseholdBundle, householdLoanRepayments, householdLoans, isDemoMode, members, profile],
+  );
+
+  const cancelHouseholdLoanRepayment = useCallback(
+    async (repaymentId: string) => {
+      setError(null);
+      if (!profile) throw new Error("Could not cancel repayment because the profile is unavailable.");
+      if (isDemoMode) {
+        const repayment = householdLoanRepayments.find((item) => item.id === repaymentId);
+        if (!repayment || repayment.recorded_by !== profile.id || repayment.status !== "pending") {
+          throw new Error("Only the borrower can cancel a pending repayment.");
+        }
+        setHouseholdLoanRepayments((previous) =>
+          previous.map((item) =>
+            item.id === repaymentId
+              ? {
+                  ...item,
+                  status: "cancelled",
+                  decided_by: profile.id,
+                  updated_at: new Date().toISOString(),
+                }
+              : item,
+          ),
+        );
+        return;
+      }
+      if (!supabase) {
+        const message = "Could not cancel repayment because the service is unavailable.";
+        setError(message);
+        throw new Error(message);
+      }
+      const { error: rpcError } = await supabase.rpc("cancel_household_loan_repayment", {
+        p_repayment_id: repaymentId,
+      });
+      if (rpcError) {
+        setError(rpcError.message);
+        throw rpcError;
+      }
+      await fetchHouseholdBundle(profile.id);
+    },
+    [fetchHouseholdBundle, householdLoanRepayments, isDemoMode, profile],
+  );
+
   const deleteBill = useCallback(
     async (id: string) => {
       setError(null);
@@ -3783,6 +4249,8 @@ export function useKeeperStore(): KeeperStore {
     billPayments,
     debtPayments,
     activityLogs,
+    householdLoans,
+    householdLoanRepayments,
     enterDemoMode,
     signIn,
     signUp,
@@ -3812,6 +4280,11 @@ export function useKeeperStore(): KeeperStore {
     toggleBillMemberSettled,
     settlePairwiseDebts,
     recordDebtPayment,
+    requestHouseholdLoan,
+    decideHouseholdLoan,
+    requestHouseholdLoanRepayment,
+    decideHouseholdLoanRepayment,
+    cancelHouseholdLoanRepayment,
     deleteBill,
     updateBudget,
     updateWeekStart,

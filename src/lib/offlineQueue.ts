@@ -4,6 +4,8 @@ import type {
   ExpenseCategoryId,
   Household,
   HouseholdActivityLog,
+  HouseholdLoan,
+  HouseholdLoanRepayment,
   HouseholdMember,
   HouseholdNeed,
   Profile,
@@ -57,6 +59,8 @@ export interface OfflineHouseholdSnapshot {
   billPayments: BillPaymentRecord[];
   debtPayments?: DebtPayment[];
   activityLogs?: HouseholdActivityLog[];
+  householdLoans?: HouseholdLoan[];
+  householdLoanRepayments?: HouseholdLoanRepayment[];
   savedAt: string;
 }
 

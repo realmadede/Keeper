@@ -184,6 +184,38 @@ export interface DebtPayment {
   created_at: string;
 }
 
+export type HouseholdLoanSource = "pool" | "member";
+export type HouseholdLoanStatus = "pending" | "active" | "rejected" | "settled";
+
+export interface HouseholdLoan {
+  id: string;
+  household_id: string;
+  source: HouseholdLoanSource;
+  borrower_user_id: string;
+  lender_user_id: string | null;
+  amount: number;
+  purpose: string;
+  status: HouseholdLoanStatus;
+  decided_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type HouseholdLoanRepaymentStatus = "pending" | "confirmed" | "rejected" | "cancelled";
+
+export interface HouseholdLoanRepayment {
+  id: string;
+  loan_id: string;
+  amount: number;
+  note: string | null;
+  status: HouseholdLoanRepaymentStatus;
+  recorded_by: string;
+  confirmed_by: string | null;
+  decided_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export type ActiveTab = "overview" | "ledger" | "budget" | "household" | "account";
 export type BudgetSubTab = "pool" | "bills" | "needs";
 export type PeriodKey = "this_week" | "last_week" | "two_weeks_ago" | "this_month" | "last_month";
