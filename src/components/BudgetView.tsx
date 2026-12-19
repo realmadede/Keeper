@@ -18,7 +18,6 @@ import {
   getDebtItemPaymentStatus,
   getBillDueStatus,
   JS_DAY_FULL,
-  JS_DAY_SHORT,
   type WeeklySummary,
   type WeekWindow,
 } from "../lib/analytics";
@@ -157,32 +156,18 @@ export function BudgetView({
   onMarkBillPaid,
   onDeleteBill,
 }: BudgetViewProps) {
-  const weekStartMenuItems: MenuEntry[] = [
-    {
-      label: `Use first entry (${JS_DAY_FULL[autoStartDay]})`,
-      icon:
-        weekStartOverride === null ? (
-          <Check className="h-3.5 w-3.5" />
-        ) : (
-          <Calendar className="h-3.5 w-3.5" />
-        ),
-      onSelect: () => onChangeWeekStart(null),
-    },
-    ...WEEKDAY_ORDER.map((dayIdx) => ({
-      label: JS_DAY_FULL[dayIdx],
-      icon:
-        weekStartOverride === dayIdx ? (
-          <Check className="h-3.5 w-3.5" />
-        ) : (
-          <Calendar className="h-3.5 w-3.5" />
-        ),
-      onSelect: () => onChangeWeekStart(dayIdx),
-    })),
-  ];
-  const weekStartLabel =
-    weekStartOverride === null
-      ? `Auto (${JS_DAY_SHORT[autoStartDay]})`
-      : `Every ${JS_DAY_SHORT[weekStartOverride]}`;
+  const activeWeekStartDay = weekStartOverride ?? autoStartDay;
+  const weekStartMenuItems: MenuEntry[] = WEEKDAY_ORDER.map((dayIdx) => ({
+    label: JS_DAY_FULL[dayIdx],
+    icon:
+      activeWeekStartDay === dayIdx ? (
+        <Check className="h-3.5 w-3.5" />
+      ) : (
+        <Calendar className="h-3.5 w-3.5" />
+      ),
+    onSelect: () => onChangeWeekStart(dayIdx),
+  }));
+  const weekStartLabel = JS_DAY_FULL[activeWeekStartDay];
 
   // Pool budget form
   const [weeklyTarget, setWeeklyTarget] = useState(String(household.weekly_budget_target));

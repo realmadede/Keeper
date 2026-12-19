@@ -60,6 +60,7 @@
 20. `20261219000500_household_loans.sql` — Permission-checked pool/member loans, repayment confirmation, and targeted push triggers.
 21. `20261219000600_app_config_min_version_1_6_8.sql` — Sets the Android minimum supported version to 1.6.8 after the APK release is live.
 22. `20261219000700_app_config_min_version_1_6_9.sql` — Sets the Android minimum supported version to 1.6.9 after the APK release is live.
+23. `20261219000800_app_config_message_1_6_9.sql` — Updates the 1.6.9 prompt to describe the weekday-only picker.
 
 ---
 
