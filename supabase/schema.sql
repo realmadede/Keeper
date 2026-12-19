@@ -1468,8 +1468,8 @@ insert into public.app_config (
 )
 values (
   1,
-  '1.6.5',
-  'Keeper 1.6.5 starts fresh weekly contribution cycles. Update to continue using Keeper.',
+  '1.6.6',
+  'Keeper 1.6.6 adds a searchable Glisse glass week-start picker. Update to continue using Keeper.',
   'https://github.com/realmadede/Keeper/releases/latest/download/Keeper.apk',
   now()
 )

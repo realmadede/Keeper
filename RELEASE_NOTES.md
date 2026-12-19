@@ -1,1 +1,1 @@
-Keeper 1.6.5 fixes fresh weekly contribution cycles, shares the week-start setting across devices, and adds a Glisse week-start picker.
+Keeper 1.6.6 adds a searchable Glisse glass combobox for choosing the weekly cycle start.
