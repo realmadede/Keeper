@@ -27,6 +27,8 @@ import type {
   DebtPayment,
   Household,
   HouseholdActivityLog,
+  HouseholdLoan,
+  HouseholdLoanRepayment,
   HouseholdMember,
   HouseholdNeed,
   Profile,
@@ -34,6 +36,7 @@ import type {
   Transaction,
 } from "../types";
 import { SoftButton, SoftInput, SoftSegmented } from "./LightControls";
+import { HouseholdLoans } from "./HouseholdLoans";
 
 const KEEPER_WEB_ORIGIN = "https://keeper-olive.vercel.app";
 
@@ -45,6 +48,9 @@ interface HouseholdViewProps {
   bills: RecurringBill[];
   needs: HouseholdNeed[];
   debtPayments?: DebtPayment[];
+  householdLoans: HouseholdLoan[];
+  householdLoanRepayments: HouseholdLoanRepayment[];
+  poolCashAvailable: number;
   activityLogs?: HouseholdActivityLog[];
   isDemoMode: boolean;
   realtimeConnected: boolean;
@@ -59,6 +65,20 @@ interface HouseholdViewProps {
     billIds: string[];
     needIds: string[];
   }) => Promise<void>;
+  onRequestHouseholdLoan: (input: {
+    source: "pool" | "member";
+    lenderUserId: string | null;
+    amount: number;
+    purpose: string;
+  }) => Promise<void>;
+  onDecideHouseholdLoan: (loanId: string, approve: boolean) => Promise<void>;
+  onRequestHouseholdLoanRepayment: (
+    loanId: string,
+    amount: number,
+    note?: string,
+  ) => Promise<void>;
+  onDecideHouseholdLoanRepayment: (repaymentId: string, confirm: boolean) => Promise<void>;
+  onCancelHouseholdLoanRepayment: (repaymentId: string) => Promise<void>;
 }
 
 export function HouseholdView({
@@ -69,6 +89,9 @@ export function HouseholdView({
   bills,
   needs,
   debtPayments = [],
+  householdLoans,
+  householdLoanRepayments,
+  poolCashAvailable,
   activityLogs = [],
   isDemoMode,
   realtimeConnected,
@@ -77,6 +100,11 @@ export function HouseholdView({
   onRemoveMember,
   onRegenerateInviteCode,
   onRecordDebtPayment,
+  onRequestHouseholdLoan,
+  onDecideHouseholdLoan,
+  onRequestHouseholdLoanRepayment,
+  onDecideHouseholdLoanRepayment,
+  onCancelHouseholdLoanRepayment,
 }: HouseholdViewProps) {
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -797,6 +825,21 @@ export function HouseholdView({
           </div>
         )}
       </section>
+      </div>
+      <div className="lg:col-span-12 min-w-0">
+        <HouseholdLoans
+          household={household}
+          profile={profile}
+          members={members}
+          loans={householdLoans}
+          repayments={householdLoanRepayments}
+          poolCashAvailable={poolCashAvailable}
+          onRequestLoan={onRequestHouseholdLoan}
+          onDecideLoan={onDecideHouseholdLoan}
+          onRequestRepayment={onRequestHouseholdLoanRepayment}
+          onDecideRepayment={onDecideHouseholdLoanRepayment}
+          onCancelRepayment={onCancelHouseholdLoanRepayment}
+        />
       </div>
       <Dialog
         open={activeSettlement !== null}

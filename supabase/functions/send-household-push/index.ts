@@ -11,6 +11,7 @@ interface PushEventPayload {
   table?: string;
   event?: "INSERT" | "UPDATE" | "DELETE";
   actor_id?: string | null;
+  recipient_ids?: string[];
   record?: Record<string, unknown> | null;
   old_record?: Record<string, unknown> | null;
 }
@@ -137,6 +138,76 @@ function buildMessage(
     }
   }
 
+  if (table === "household_loans") {
+    const amount = Number(row.amount) || 0;
+    const purpose = String(row.purpose || "Loan request").trim();
+    if (event === "INSERT") {
+      const source = String(row.source || "pool");
+      const destination =
+        source === "pool" ? "the household pool" : "a roommate";
+      return {
+        title: "New loan request",
+        body: `${actorFirstName} requests ${formatTZS(amount)} from ${destination} · ${purpose}`,
+        tab: "household",
+      };
+    }
+    if (event === "UPDATE") {
+      const status = String(row.status || "");
+      if (status === "active") {
+        return {
+          title: "Loan approved",
+          body: `${actorFirstName} approved your ${formatTZS(amount)} loan request.`,
+          tab: "household",
+        };
+      }
+      if (status === "rejected") {
+        return {
+          title: "Loan request declined",
+          body: `${actorFirstName} declined your ${formatTZS(amount)} loan request.`,
+          tab: "household",
+        };
+      }
+    }
+    return null;
+  }
+
+  if (table === "household_loan_repayments") {
+    const amount = Number(row.amount) || 0;
+    const purpose = String(row.purpose || "loan").trim();
+    if (event === "INSERT") {
+      return {
+        title: "Repayment awaiting confirmation",
+        body: `${actorFirstName} recorded ${formatTZS(amount)} toward a ${purpose}.`,
+        tab: "household",
+      };
+    }
+    if (event === "UPDATE") {
+      const status = String(row.status || "");
+      if (status === "confirmed") {
+        return {
+          title: "Repayment confirmed",
+          body: `${actorFirstName} confirmed receipt of ${formatTZS(amount)}.`,
+          tab: "household",
+        };
+      }
+      if (status === "rejected") {
+        return {
+          title: "Repayment not confirmed",
+          body: `${actorFirstName} did not confirm receipt of ${formatTZS(amount)}.`,
+          tab: "household",
+        };
+      }
+      if (status === "cancelled") {
+        return {
+          title: "Repayment cancelled",
+          body: `${actorFirstName} cancelled a ${formatTZS(amount)} repayment request.`,
+          tab: "household",
+        };
+      }
+    }
+    return null;
+  }
+
   return null;
 }
 
@@ -225,9 +296,13 @@ Deno.serve(async (req: Request) => {
     .select("user_id")
     .eq("household_id", householdId);
 
-  const recipientIds = (members ?? [])
-    .map((m) => String(m.user_id))
-    .filter((uid) => uid && uid !== actorId);
+  const memberIds = new Set((members ?? []).map((m) => String(m.user_id)));
+  const requestedRecipients = Array.isArray(payload.recipient_ids)
+    ? payload.recipient_ids.map(String)
+    : [...memberIds];
+  const recipientIds = requestedRecipients.filter(
+    (uid) => uid && uid !== actorId && memberIds.has(uid),
+  );
 
   if (recipientIds.length === 0) {
     return new Response(JSON.stringify({ ok: true, sent: 0 }), {

@@ -5,6 +5,8 @@ import {
   type DebtPayment,
   type ExpenseCategoryId,
   type HouseholdMember,
+  type HouseholdLoan,
+  type HouseholdLoanRepayment,
   type HouseholdNeed,
   type PeriodKey,
   type RecurringBill,
@@ -445,6 +447,25 @@ export function computeAllTimeBalance(transactions: Transaction[]): number {
   return balance;
 }
 
+export function computePoolLoanCashAdjustment(
+  loans: HouseholdLoan[],
+  repayments: HouseholdLoanRepayment[],
+): number {
+  const repaidByLoan = new Map<string, number>();
+  for (const repayment of repayments) {
+    if (repayment.status !== "confirmed") continue;
+    repaidByLoan.set(
+      repayment.loan_id,
+      (repaidByLoan.get(repayment.loan_id) ?? 0) + repayment.amount,
+    );
+  }
+
+  return loans.reduce((adjustment, loan) => {
+    if (loan.source !== "pool" || loan.status !== "active") return adjustment;
+    return adjustment - Math.max(0, loan.amount - (repaidByLoan.get(loan.id) ?? 0));
+  }, 0);
+}
+
 export function computePeriodSummary(
   transactions: Transaction[],
   members: HouseholdMember[],
@@ -455,6 +476,7 @@ export function computePeriodSummary(
   weeklyBudgetTarget?: number,
   weeklyBoosts?: WeeklyBoostEntry[] | null,
   cycleStartISO?: string | null,
+  poolCashAdjustment = 0,
 ): WeeklySummary {
   const normalizedStart = ((startDayOfWeek % 7) + 7) % 7;
   const currentPeriod = getPeriodWindow(periodKey, referenceDate, normalizedStart);
@@ -699,7 +721,7 @@ export function computePeriodSummary(
     };
   });
 
-  const allTimeBalance = computeAllTimeBalance(transactions);
+  const allTimeBalance = computeAllTimeBalance(transactions) + poolCashAdjustment;
   const priorPoolBalance = Math.max(0, allTimeBalance - (totalContributed - totalSpent));
   const isWeeklyWithShare = currentPeriod.kind === "week" && memberWeeklyShare > 0;
   let reservedForFutureWeeks = 0;

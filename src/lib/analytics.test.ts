@@ -4,6 +4,7 @@ import {
   computeFrequentExpenses,
   computeMemberTotals,
   computeMonthlyRecap,
+  computePoolLoanCashAdjustment,
   computePeriodSummary,
   computeWeekCycleStartISO,
   computeWeeklySummary,
@@ -766,6 +767,127 @@ describe("computeWeekCycleStartISO", () => {
     expect(computeWeekCycleStartISO(6, new Date(2026, 11, 19))).toBe("2026-12-19"); // Sat -> today
     expect(computeWeekCycleStartISO(6, new Date(2026, 11, 21))).toBe("2026-12-19"); // Mon -> last Sat
     expect(computeWeekCycleStartISO(3, new Date(2026, 11, 19))).toBe("2026-12-16"); // Sat -> last Wed
+  });
+});
+
+describe("computePoolLoanCashAdjustment", () => {
+  it("subtracts pool loans net of confirmed repayments, without counting pending repayments", () => {
+    const loans = [
+      {
+        id: "pool-active",
+        household_id: "h1",
+        source: "pool" as const,
+        borrower_user_id: "u1",
+        lender_user_id: null,
+        amount: 50000,
+        purpose: "Emergency",
+        status: "active" as const,
+        decided_by: "u2",
+        created_at: "2026-12-01T00:00:00Z",
+        updated_at: "2026-12-01T00:00:00Z",
+      },
+      {
+        id: "personal-active",
+        household_id: "h1",
+        source: "member" as const,
+        borrower_user_id: "u1",
+        lender_user_id: "u2",
+        amount: 30000,
+        purpose: "Transport",
+        status: "active" as const,
+        decided_by: "u2",
+        created_at: "2026-12-01T00:00:00Z",
+        updated_at: "2026-12-01T00:00:00Z",
+      },
+      {
+        id: "pool-settled",
+        household_id: "h1",
+        source: "pool" as const,
+        borrower_user_id: "u1",
+        lender_user_id: null,
+        amount: 20000,
+        purpose: "Settled",
+        status: "settled" as const,
+        decided_by: "u2",
+        created_at: "2026-12-01T00:00:00Z",
+        updated_at: "2026-12-01T00:00:00Z",
+      },
+    ];
+    const repayments = [
+      {
+        id: "confirmed",
+        loan_id: "pool-active",
+        amount: 12000,
+        note: null,
+        status: "confirmed" as const,
+        recorded_by: "u1",
+        confirmed_by: "u2",
+        decided_by: "u2",
+        created_at: "2026-12-02T00:00:00Z",
+        updated_at: "2026-12-02T00:00:00Z",
+      },
+      {
+        id: "pending",
+        loan_id: "pool-active",
+        amount: 8000,
+        note: null,
+        status: "pending" as const,
+        recorded_by: "u1",
+        confirmed_by: null,
+        decided_by: null,
+        created_at: "2026-12-03T00:00:00Z",
+        updated_at: "2026-12-03T00:00:00Z",
+      },
+    ];
+
+    expect(computePoolLoanCashAdjustment(loans, repayments)).toBe(-38000);
+  });
+
+  it("adjusts cash on hand without changing weekly contribution or spending totals", () => {
+    const transactions: Transaction[] = [
+      {
+        id: "contribution",
+        household_id: "h1",
+        recorded_by: "u1",
+        paid_by: "u1",
+        type: "contribution",
+        amount: 50000,
+        category: "contribution",
+        description: "Weekly share",
+        transaction_date: "2026-11-19",
+        created_at: "2026-11-19T10:00:00Z",
+      },
+      {
+        id: "expense",
+        household_id: "h1",
+        recorded_by: "u1",
+        paid_by: "u1",
+        type: "expense",
+        funding_source: "pool",
+        amount: 10000,
+        category: "supplies",
+        description: "Supplies",
+        transaction_date: "2026-11-19",
+        created_at: "2026-11-19T11:00:00Z",
+      },
+    ];
+    const regular = computePeriodSummary(transactions, MEMBERS, 25000, "this_week", REF_DATE);
+    const adjusted = computePeriodSummary(
+      transactions,
+      MEMBERS,
+      25000,
+      "this_week",
+      REF_DATE,
+      1,
+      undefined,
+      undefined,
+      undefined,
+      -30000,
+    );
+
+    expect(adjusted.allTimeBalance).toBe(regular.allTimeBalance - 30000);
+    expect(adjusted.totalContributed).toBe(regular.totalContributed);
+    expect(adjusted.totalSpent).toBe(regular.totalSpent);
   });
 });
 

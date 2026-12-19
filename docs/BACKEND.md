@@ -12,7 +12,7 @@
 
 ## Database Schema & Migrations
 
-[`supabase/migrations/`](../supabase/migrations/) is the ordered source of truth for schema changes, and [`supabase/schema.sql`](../supabase/schema.sql) consolidates the full schema for manual SQL Editor setup.
+[`supabase/migrations/`](../supabase/migrations/) is the ordered source of truth for schema changes. [`supabase/schema.sql`](../supabase/schema.sql) is a consolidated reference; apply any migration files not yet run to bring a project fully up to date.
 
 ### Core Tables
 
@@ -25,6 +25,9 @@
 | `household_needs` | Shared shopping needs, bought status, pricing, `paid_mode`, `paid_by`, `settled_by`, `pool_amount_used` |
 | `recurring_bills` | Monthly/multi-month bills, `due_day`, `interval_months`, `last_paid_month`, `paid_mode`, `paid_by`, `settled_by`, `pool_amount_used` |
 | `bill_payments` | Historical bill payment log (`paid_date`, `amount`, `paid_mode`, `paid_by`, `pool_amount_used`) |
+| `debt_payments` | Partial payments and settlement history for single-payer bills and needs |
+| `household_loans` | Pool or roommate loan requests, approval state, and outstanding principal |
+| `household_loan_repayments` | Borrower-submitted partial repayments and recipient confirmations |
 | `statement_verifications` | Issued PDF verification codes (`KPR-XXXX-XXXX`) and SHA-256 content hashes |
 | `household_activity_logs` | Append-only audit log of household actions (`SELECT` and `INSERT` only) |
 | `invite_join_attempts` | Rate-limiting ledger for failed invite code attempts |
@@ -49,6 +52,12 @@
 12. `20261205000000_push_notifications.sql` — `device_push_tokens`, `push_reminder_log`, `push_dispatch_config`, and `pg_net` push triggers.
 13. `20261209000100_option_a_delete_and_settlement_guards.sql` — `is_household_admin()`, 24-hour transaction edit/delete RLS window, debtor delete blocks, `private.guard_settlement_changes()` trigger, and `AFTER DELETE` push dispatch.
 14. `20261209000200_add_transaction_funding_source.sql` — `transactions.funding_source` (`'pool' | 'own_pocket'`).
+15. `20261212000100_debt_payments.sql` — Partial pairwise paybacks.
+16. `20261212000200_secure_financial_records.sql` — Authorization guards for active debts and statement verification.
+17. `20261213000100_debt_payment_sources.sql` — Source allocation for pairwise paybacks.
+18. `20261219000100_household_week_cycle.sql` — Shared week-start and fresh-cycle settings.
+19. `20261219000200_app_config_min_version_1_6_5.sql`, `20261219000300_app_config_min_version_1_6_6.sql`, and `20261219000400_app_config_min_version_1_6_7.sql` — Android minimum-version updates.
+20. `20261219000500_household_loans.sql` — Permission-checked pool/member loans, repayment confirmation, and targeted push triggers.
 
 ---
 
@@ -62,6 +71,7 @@
 - **Rate limits**:
   - `join_household_by_code()`: Locks out after 5 failed guesses in 15 minutes.
   - `guard_transaction_insert()`: Limits writes to 30 transactions per 10 minutes per user and verifies `paid_by` belongs to the household.
+- **Loan approvals and repayments**: Loan decisions and repayment confirmation use security-definer RPCs. Pool advances can be approved only by an admin and are rejected if available pool cash is insufficient. Personal loans can be approved only by the named lender. Repayment requests reserve the outstanding balance until confirmed, cancelled, or rejected; confirmed repayments adjust pool cash without being counted as weekly contributions.
 
 ---
 
@@ -71,7 +81,7 @@ All Edge Functions live in [`supabase/functions/`](../supabase/functions/) and s
 
 | Function | Auth | Trigger | Behavior |
 | --- | --- | --- | --- |
-| `send-household-push` | `x-keeper-push-secret` (`verify_jwt: false`) | Postgres `AFTER INSERT OR UPDATE OR DELETE` triggers on `transactions`, `household_needs`, `recurring_bills` via `pg_net` | Sends instant FCM alert to all other household members (including single-alert `own_pocket` expenses and delete alerts). |
+| `send-household-push` | `x-keeper-push-secret` (`verify_jwt: false`) | Postgres triggers on `transactions`, `household_needs`, `recurring_bills`; loan and repayment triggers target only the relevant lender, borrower, or pool admins | Sends FCM alerts for household changes and targeted loan/repayment updates. |
 | `send-contribution-reminders` | `x-keeper-push-secret` (`verify_jwt: false`) | Daily `pg_cron` job via `pg_net` | Sends due bill alerts, every-2-day unpaid weekly share reminders (with multi-week advance carry-over and `own_pocket` credit), and every-3-day overdue payback reminders for debtors + creditor digests. |
 | `send-roommate-nudge` | Caller Supabase JWT (`Authorization: Bearer`) | Client button (`Remind`) | Verifies sender and recipient share a household, rate-limits per day, and sends an immediate FCM nudge. |
 
