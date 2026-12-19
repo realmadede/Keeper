@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Button, Combobox, Dialog, Input } from "glisse";
+import { Button, Dialog, Glass, Input, Menu, type MenuEntry } from "glisse";
 import {
   AlertTriangle,
   Bell,
@@ -7,6 +7,7 @@ import {
   CalendarClock,
   Check,
   CheckCircle2,
+  ChevronDown,
   Plus,
   Share2,
   ShoppingBasket,
@@ -16,6 +17,7 @@ import {
 import {
   getDebtItemPaymentStatus,
   getBillDueStatus,
+  JS_DAY_FULL,
   JS_DAY_SHORT,
   type WeeklySummary,
   type WeekWindow,
@@ -155,6 +157,33 @@ export function BudgetView({
   onMarkBillPaid,
   onDeleteBill,
 }: BudgetViewProps) {
+  const weekStartMenuItems: MenuEntry[] = [
+    {
+      label: `Use first entry (${JS_DAY_FULL[autoStartDay]})`,
+      icon:
+        weekStartOverride === null ? (
+          <Check className="h-3.5 w-3.5" />
+        ) : (
+          <Calendar className="h-3.5 w-3.5" />
+        ),
+      onSelect: () => onChangeWeekStart(null),
+    },
+    ...WEEKDAY_ORDER.map((dayIdx) => ({
+      label: JS_DAY_FULL[dayIdx],
+      icon:
+        weekStartOverride === dayIdx ? (
+          <Check className="h-3.5 w-3.5" />
+        ) : (
+          <Calendar className="h-3.5 w-3.5" />
+        ),
+      onSelect: () => onChangeWeekStart(dayIdx),
+    })),
+  ];
+  const weekStartLabel =
+    weekStartOverride === null
+      ? `Auto (${JS_DAY_SHORT[autoStartDay]})`
+      : `Every ${JS_DAY_SHORT[weekStartOverride]}`;
+
   // Pool budget form
   const [weeklyTarget, setWeeklyTarget] = useState(String(household.weekly_budget_target));
   const [memberShare, setMemberShare] = useState(String(household.member_weekly_share));
@@ -1511,34 +1540,20 @@ export function BudgetView({
               </div>
 
               <div>
-                <div className="mb-1.5 flex items-center justify-between gap-2">
-                  <label className="block text-xs font-medium text-[#52525B]">
-                    7-day week starts on
-                  </label>
-                  <span className="font-mono text-[11px] text-[#8E8E93]">
-                    {weekStartOverride === null
-                      ? `Auto from first entry (${JS_DAY_SHORT[autoStartDay]})`
-                      : `Every ${JS_DAY_SHORT[weekStartOverride]}`}
-                  </span>
+                <label className="mb-1.5 block text-xs font-medium text-[#52525B]">
+                  7-day week starts on
+                </label>
+                <div className="flex w-full min-w-0 items-center gap-1.5">
+                  <Glass className="min-w-0 w-2/5 flex-none truncate rounded-xl px-3 py-1.5 text-xs font-medium text-[#1C1C1E]">
+                    {weekStartLabel}
+                  </Glass>
+                  <Menu
+                    aria-label="Choose a week start day"
+                    align="end"
+                    icon={<ChevronDown className="h-4 w-4 text-[#1C1C1E]" />}
+                    items={weekStartMenuItems}
+                  />
                 </div>
-                <Combobox
-                  aria-label="7-day week starts on"
-                  placeholder="Choose a week start"
-                  value={weekStartOverride === null ? "auto" : String(weekStartOverride)}
-                  onValueChange={(value) => {
-                    if (value === "auto") onChangeWeekStart(null);
-                    else if (value !== null) onChangeWeekStart(Number(value));
-                  }}
-                  items={[
-                    { value: "auto", label: `Auto (${JS_DAY_SHORT[autoStartDay]})` },
-                    ...WEEKDAY_ORDER.map((dayIdx) => ({
-                      value: String(dayIdx),
-                      label: JS_DAY_SHORT[dayIdx],
-                    })),
-                  ]}
-                  size="md"
-                  className="w-full"
-                />
               </div>
 
               <SoftButton
