@@ -9,7 +9,7 @@ import type {
   HouseholdMember,
   Profile,
 } from "../types";
-import { SoftButton, SoftSegmented } from "./LightControls";
+import { SoftButton } from "./LightControls";
 
 interface HouseholdLoansProps {
   household: Household;
@@ -136,17 +136,38 @@ export function HouseholdLoans({
 
       <form onSubmit={(event) => void handleRequestLoan(event)} className="space-y-3 rounded-xl bg-[#F8F7F4] p-3">
         <div className="text-xs font-semibold text-[#52525B]">Request a loan</div>
-        <SoftSegmented
-          value={source}
-          onValueChange={(value) => {
-            if (value === "pool" || value === "member") setSource(value);
-          }}
-          items={[
-            { value: "pool", label: "House pool" },
-            { value: "member", label: "Roommate" },
-          ]}
-          className="w-full"
-        />
+        <div
+          role="group"
+          aria-label="Loan source"
+          className="grid w-full grid-cols-2 gap-2 rounded-xl border border-stone-900/[0.08] bg-white/70 p-1"
+        >
+          <button
+            type="button"
+            data-no-tab-swipe
+            aria-pressed={source === "pool"}
+            onClick={() => setSource("pool")}
+            className={`flex min-w-0 w-full items-center justify-center rounded-lg px-3 py-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8F703F] sm:text-sm ${
+              source === "pool"
+                ? "bg-[#1C1C1E] text-white shadow-sm"
+                : "text-[#52525B] hover:bg-stone-100"
+            }`}
+          >
+            House pool
+          </button>
+          <button
+            type="button"
+            data-no-tab-swipe
+            aria-pressed={source === "member"}
+            onClick={() => setSource("member")}
+            className={`flex min-w-0 w-full items-center justify-center rounded-lg px-3 py-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8F703F] sm:text-sm ${
+              source === "member"
+                ? "bg-[#1C1C1E] text-white shadow-sm"
+                : "text-[#52525B] hover:bg-stone-100"
+            }`}
+          >
+            Roommate
+          </button>
+        </div>
         {source === "member" && (
           <Combobox
             aria-label="Choose a roommate to borrow from"
