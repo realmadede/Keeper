@@ -38,14 +38,16 @@
 .no-scrollbar::-webkit-scrollbar,
 .lg-modal-scroll::-webkit-scrollbar,
 .lg-modal-body::-webkit-scrollbar,
-.lg-sheet-scroll::-webkit-scrollbar {
+.lg-sheet-scroll::-webkit-scrollbar,
+.lg-combobox-list::-webkit-scrollbar {
   display: none;
 }
 
 .no-scrollbar,
 .lg-modal-scroll,
 .lg-modal-body,
-.lg-sheet-scroll {
+.lg-sheet-scroll,
+.lg-combobox-list {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
