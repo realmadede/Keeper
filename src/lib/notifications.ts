@@ -255,6 +255,7 @@ export async function notifyHouseholdChange(
             channelId: ALERT_CHANNEL_ID,
             title,
             body,
+            autoCancel: true,
             schedule: { at: new Date(Date.now() + 300) },
           },
         ],
@@ -270,5 +271,17 @@ export async function notifyHouseholdChange(
     } catch {
       // Ignore web notification errors
     }
+  }
+}
+
+/**
+ * Clears all delivered Keeper local notifications from the OS notification tray.
+ */
+export async function clearDeliveredLocalNotifications(): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await LocalNotifications.removeAllDeliveredNotifications();
+  } catch {
+    // Ignore cleanup errors if plugin is unavailable
   }
 }

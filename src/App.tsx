@@ -116,6 +116,7 @@ import {
 } from "./lib/notifications";
 import {
   attachRemotePushListeners,
+  clearDeliveredNotifications,
   registerRemotePushForUser,
 } from "./lib/pushNotifications";
 import {
@@ -307,11 +308,13 @@ export function App() {
     };
 
     if (Capacitor.isNativePlatform()) {
+      void clearDeliveredNotifications();
       const listener = CapApp.addListener("appStateChange", ({ isActive }) => {
         if (!isActive) {
           handleInactive();
         } else {
           handleActive();
+          void clearDeliveredNotifications();
           if (Date.now() - lastUpdateCheckRef.current > UPDATE_CHECK_INTERVAL_MS) {
             lastUpdateCheckRef.current = Date.now();
             void checkLatestRelease()

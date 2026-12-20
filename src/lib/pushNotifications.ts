@@ -1,6 +1,11 @@
 import { Capacitor } from "@capacitor/core";
 import { PushNotifications } from "@capacitor/push-notifications";
-import { ensureAlertChannel, isNotificationsEnabled, setNotificationsEnabled } from "./notifications";
+import {
+  clearDeliveredLocalNotifications,
+  ensureAlertChannel,
+  isNotificationsEnabled,
+  setNotificationsEnabled,
+} from "./notifications";
 import { supabase } from "./supabase";
 
 const PUSH_TOKEN_STORAGE_KEY = "keeper_fcm_push_token_v1";
@@ -140,6 +145,20 @@ export async function registerRemotePushForUser(
   }
 }
 
+/**
+ * Clears all delivered remote (FCM) and local Keeper notifications from the Android tray
+ * when the user opens or returns to the app.
+ */
+export async function clearDeliveredNotifications(): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  await Promise.allSettled([
+    Capacitor.isPluginAvailable("PushNotifications")
+      ? PushNotifications.removeAllDeliveredNotifications()
+      : Promise.resolve(),
+    clearDeliveredLocalNotifications(),
+  ]);
+}
+
 export function attachRemotePushListeners(options: {
   userId: string;
   onForegroundPush?: (title: string, body: string) => void;
@@ -186,6 +205,7 @@ export function attachRemotePushListeners(options: {
         "pushNotificationActionPerformed",
         (action) => {
           if (disposed) return;
+          void clearDeliveredNotifications();
           const tab = action.notification?.data?.tab;
           if (typeof tab === "string" && tab) {
             options.onTapTab?.(tab);

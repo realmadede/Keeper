@@ -1,1 +1,1 @@
-Choose the weekday your household week starts on.
+- Notifications now clear automatically from your phone shade as soon as you open Keeper.
