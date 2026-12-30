@@ -878,6 +878,19 @@ export function computePeriodSummary(
         carryOverCredit = Math.max(0, priorContributed - priorExpected);
         priorShortfall = Math.max(0, priorExpected - priorContributed);
       }
+    } else if (budgetCycle === "monthly" && currentPeriod.kind === "month" && memberWeeklyShare > 0) {
+      let prevMonthMemberContributed = 0;
+      for (const t of prevTransactions) {
+        if (t.type === "contribution" || isOwnPocketExpense(t)) {
+          const creditedUserId = t.paid_by || t.recorded_by;
+          if (creditedUserId === member.user_id) {
+            prevMonthMemberContributed += t.amount;
+          }
+        }
+      }
+      if (prevMonthMemberContributed > memberWeeklyShare) {
+        carryOverCredit = prevMonthMemberContributed - memberWeeklyShare;
+      }
     }
 
     // Prior unpaid shortfall is deducted from this week's contribution until cleared
@@ -917,10 +930,13 @@ export function computePeriodSummary(
 
   const allTimeBalance = computeAllTimeBalance(transactions) + poolCashAdjustment;
   const priorPoolBalance = Math.max(0, allTimeBalance - (totalContributed - totalSpent));
-  const isWeeklyWithShare = currentPeriod.kind === "week" && memberWeeklyShare > 0;
+  const isActiveCycleWithShare =
+    memberWeeklyShare > 0 &&
+    ((budgetCycle === "weekly" && currentPeriod.kind === "week") ||
+      (budgetCycle === "monthly" && currentPeriod.kind === "month"));
   let reservedForFutureWeeks = 0;
   let rawAppliedAdvance = 0;
-  if (isWeeklyWithShare) {
+  if (isActiveCycleWithShare) {
     for (const s of memberStatuses) {
       const neededFromThisWeekCash = Math.max(
         0,
@@ -937,7 +953,7 @@ export function computePeriodSummary(
   const boostedWeeklyTarget = (weeklyBudgetTarget ?? 0) + (activeWeekBoost?.extraTotal ?? 0);
   const houseExpectedPool = Math.max(boostedWeeklyTarget, expectedShare * members.length);
   const appliedAdvanceCredit =
-    isWeeklyWithShare && houseExpectedPool > 0
+    isActiveCycleWithShare && houseExpectedPool > 0
       ? Math.min(rawAppliedAdvance, priorPoolBalance)
       : 0;
   const effectiveTotalContributed =

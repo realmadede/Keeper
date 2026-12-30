@@ -1484,4 +1484,42 @@ describe("monthly budget cycle & custom month start day", () => {
     expect(traj.willExceedBudget).toBe(true);
     expect(traj.safePerDayLeft).toBe(4800); // (180000 - 60000) / 25
   });
+
+  it("carries forward positive overpayment into the next monthly cycle", () => {
+    const txs: Transaction[] = [
+      {
+        id: "over-1",
+        household_id: "h1",
+        recorded_by: "u1",
+        paid_by: "u1",
+        type: "contribution",
+        amount: 70000,
+        category: "contribution",
+        description: "60k + 10k early for next month",
+        transaction_date: "2026-12-27",
+        created_at: "2026-12-27T09:00:00Z",
+      },
+    ];
+
+    // Next monthly cycle: Jan 26 .. Feb 25 (ref date Feb 1, 2027)
+    const nextMonth = computePeriodSummary(
+      txs,
+      MEMBERS,
+      60000,
+      "this_month",
+      new Date(2027, 1, 1),
+      6,
+      180000,
+      null,
+      null,
+      0,
+      "monthly",
+      26,
+    );
+
+    const u1 = nextMonth.memberStatuses.find((m) => m.member.user_id === "u1")!;
+    expect(u1.carryOverCredit).toBe(10000);
+    expect(u1.remainingDue).toBe(50000);
+    expect(nextMonth.appliedAdvanceCredit).toBe(10000);
+  });
 });
