@@ -2,6 +2,7 @@ import {
   EXPENSE_CATEGORIES,
   getCategoryMeta,
   isOwnPocketExpense,
+  type BudgetCycle,
   type DebtPayment,
   type ExpenseCategoryId,
   type HouseholdMember,
@@ -385,21 +386,43 @@ export function getWeekWindow(
   };
 }
 
-export function getMonthWindow(monthOffset = 0, referenceDate = new Date()): WeekWindow {
-  const first = new Date(referenceDate.getFullYear(), referenceDate.getMonth() + monthOffset, 1);
-  const last = new Date(first.getFullYear(), first.getMonth() + 1, 0);
-  const totalDays = last.getDate();
+export function getMonthWindow(
+  monthOffset = 0,
+  referenceDate = new Date(),
+  monthStartDay = 1,
+): WeekWindow {
+  const safeStartDay = Math.min(28, Math.max(1, Math.round(monthStartDay || 1)));
+  let start: Date;
+  let end: Date;
 
-  const days: { iso: string; dayShort: string }[] = [];
-  for (let d = 1; d <= totalDays; d++) {
-    const dt = new Date(first.getFullYear(), first.getMonth(), d);
-    days.push({ iso: toISODate(dt), dayShort: String(d) });
+  if (safeStartDay === 1) {
+    start = new Date(referenceDate.getFullYear(), referenceDate.getMonth() + monthOffset, 1);
+    end = new Date(start.getFullYear(), start.getMonth() + 1, 0);
+  } else {
+    const baseMonthShift = referenceDate.getDate() >= safeStartDay ? 0 : -1;
+    start = new Date(
+      referenceDate.getFullYear(),
+      referenceDate.getMonth() + baseMonthShift + monthOffset,
+      safeStartDay,
+    );
+    const nextStart = new Date(start.getFullYear(), start.getMonth() + 1, safeStartDay);
+    end = new Date(nextStart.getFullYear(), nextStart.getMonth(), nextStart.getDate() - 1);
   }
 
-  const monthLabel = first.toLocaleDateString("en-US", {
-    month: "long",
-    year: "numeric",
-  });
+  const days: { iso: string; dayShort: string }[] = [];
+  const cursor = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+  while (cursor <= end) {
+    days.push({ iso: toISODate(cursor), dayShort: String(cursor.getDate()) });
+    cursor.setDate(cursor.getDate() + 1);
+  }
+
+  const monthLabel =
+    safeStartDay === 1
+      ? start.toLocaleDateString("en-US", {
+          month: "long",
+          year: "numeric",
+        })
+      : `${start.toLocaleDateString("en-US", { month: "short", day: "numeric" })} – ${end.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
 
   return {
     kind: "month",
@@ -408,8 +431,8 @@ export function getMonthWindow(monthOffset = 0, referenceDate = new Date()): Wee
     label: monthOffset === 0 ? "This Month" : "Last Month",
     comparisonLabel: "From last month",
     monthLabel,
-    startISO: toISODate(first),
-    endISO: toISODate(last),
+    startISO: toISODate(start),
+    endISO: toISODate(end),
     days,
   };
 }
@@ -418,6 +441,7 @@ export function getPeriodWindow(
   periodKey: PeriodKey,
   referenceDate = new Date(),
   startDayOfWeek = 1,
+  monthStartDay = 1,
 ): WeekWindow {
   switch (periodKey) {
     case "this_week":
@@ -427,10 +451,155 @@ export function getPeriodWindow(
     case "two_weeks_ago":
       return getWeekWindow(-2, referenceDate, startDayOfWeek);
     case "this_month":
-      return getMonthWindow(0, referenceDate);
+      return getMonthWindow(0, referenceDate, monthStartDay);
     case "last_month":
-      return getMonthWindow(-1, referenceDate);
+      return getMonthWindow(-1, referenceDate, monthStartDay);
   }
+}
+
+export interface SpendTrajectoryPoint {
+  iso: string;
+  label: string;
+  dailySpent: number;
+  cumulativeSpent: number;
+  isFuture: boolean;
+}
+
+export interface SpendTrajectory {
+  points: SpendTrajectoryPoint[];
+  lastActualIndex: number;
+  currentSpent: number;
+  dailyPace: number;
+  projectedTotal: number;
+  safePerDayLeft: number | null;
+  remainingDays: number;
+  willExceedBudget: boolean;
+  rangeLabel: string;
+}
+
+/**
+ * Computes a cumulative day-by-day spend trajectory and end-of-cycle linear forecast
+ * for the active week or custom monthly cycle.
+ */
+export function computeSpendTrajectory(
+  transactions: Transaction[],
+  periodWindow: WeekWindow,
+  targetBudget: number,
+  referenceDate = new Date(),
+): SpendTrajectory {
+  const todayISO = toISODate(referenceDate);
+  const dailySpendMap = new Map<string, number>();
+
+  for (const tx of transactions) {
+    if (tx.type !== "expense") continue;
+    if (tx.transaction_date < periodWindow.startISO || tx.transaction_date > periodWindow.endISO) {
+      continue;
+    }
+    dailySpendMap.set(tx.transaction_date, (dailySpendMap.get(tx.transaction_date) ?? 0) + tx.amount);
+  }
+
+  let running = 0;
+  let lastActualIndex = -1;
+  const points: SpendTrajectoryPoint[] = periodWindow.days.map((d, idx) => {
+    const isFuture = d.iso > todayISO;
+    const dailySpent = isFuture ? 0 : (dailySpendMap.get(d.iso) ?? 0);
+    if (!isFuture) {
+      running += dailySpent;
+      lastActualIndex = idx;
+    }
+    const [y, m, day] = d.iso.split("-").map(Number);
+    const label = new Date(y, (m || 1) - 1, day || 1).toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+    });
+    return {
+      iso: d.iso,
+      label,
+      dailySpent,
+      cumulativeSpent: running,
+      isFuture,
+    };
+  });
+
+  if (lastActualIndex < 0 && points.length > 0) {
+    lastActualIndex = 0;
+  }
+
+  const totalDays = Math.max(1, points.length);
+  const elapsedDays = Math.max(1, lastActualIndex + 1);
+  const remainingDays = Math.max(0, totalDays - elapsedDays);
+  const currentSpent = points[lastActualIndex]?.cumulativeSpent ?? 0;
+  const dailyPace = Math.round(currentSpent / elapsedDays);
+  const projectedTotal =
+    remainingDays === 0 ? currentSpent : Math.round(currentSpent + dailyPace * remainingDays);
+  const safePerDayLeft =
+    targetBudget > 0 && remainingDays > 0
+      ? Math.max(0, Math.floor((targetBudget - currentSpent) / remainingDays))
+      : null;
+  const willExceedBudget = targetBudget > 0 && projectedTotal > targetBudget;
+
+  const firstLabel = points[0]?.label ?? periodWindow.startISO;
+  const lastLabel = points[points.length - 1]?.label ?? periodWindow.endISO;
+
+  return {
+    points,
+    lastActualIndex,
+    currentSpent,
+    dailyPace,
+    projectedTotal,
+    safePerDayLeft,
+    remainingDays,
+    willExceedBudget,
+    rangeLabel: `${firstLabel} – ${lastLabel}`,
+  };
+}
+
+export interface MonthlySwitchSuggestion {
+  suggestedShare: number;
+  detectedAmount: number;
+  suggestedMonthStartDay: number;
+  contributorName: string;
+  triggerTxId: string;
+}
+
+/**
+ * Detects when a household currently on a Weekly cycle records a single lump-sum
+ * contribution >= 4x the weekly member share (e.g. 60k on a 15k/week plan),
+ * returning a 1-tap suggestion to switch to Monthly budgeting instead of silently flipping.
+ */
+export function detectMonthlySwitchSuggestion(params: {
+  budgetCycle: BudgetCycle;
+  memberWeeklyShare: number;
+  transactions: Transaction[];
+  weekStartISO: string;
+  weekEndISO: string;
+}): MonthlySwitchSuggestion | null {
+  if (params.budgetCycle !== "weekly" || params.memberWeeklyShare <= 0) return null;
+  const threshold = params.memberWeeklyShare * 4;
+
+  const match = params.transactions.find(
+    (tx) =>
+      tx.type === "contribution" &&
+      tx.transaction_date >= params.weekStartISO &&
+      tx.transaction_date <= params.weekEndISO &&
+      tx.amount >= threshold,
+  );
+  if (!match) return null;
+
+  const rawDay = Number(match.transaction_date.slice(8, 10)) || 1;
+  const suggestedMonthStartDay = Math.min(28, Math.max(1, rawDay));
+  const contributorName =
+    match.payer?.full_name?.trim().split(/\s+/)[0] ||
+    match.recorder?.full_name?.trim().split(/\s+/)[0] ||
+    "A roommate";
+
+  return {
+    suggestedShare: Math.round(match.amount),
+    detectedAmount: Math.round(match.amount),
+    suggestedMonthStartDay,
+    contributorName,
+    triggerTxId: match.id,
+  };
 }
 
 function pctChange(current: number, previous: number): number | null {
@@ -477,13 +646,15 @@ export function computePeriodSummary(
   weeklyBoosts?: WeeklyBoostEntry[] | null,
   cycleStartISO?: string | null,
   poolCashAdjustment = 0,
+  budgetCycle: BudgetCycle = "weekly",
+  monthStartDay = 1,
 ): WeeklySummary {
   const normalizedStart = ((startDayOfWeek % 7) + 7) % 7;
-  const currentPeriod = getPeriodWindow(periodKey, referenceDate, normalizedStart);
+  const currentPeriod = getPeriodWindow(periodKey, referenceDate, normalizedStart, monthStartDay);
   const prevPeriod =
     currentPeriod.kind === "week"
       ? getWeekWindow(currentPeriod.offset - 1, referenceDate, normalizedStart)
-      : getMonthWindow(currentPeriod.offset - 1, referenceDate);
+      : getMonthWindow(currentPeriod.offset - 1, referenceDate, monthStartDay);
 
   const periodTransactions = transactions.filter(
     (t) => t.transaction_date >= currentPeriod.startISO && t.transaction_date <= currentPeriod.endISO,
@@ -539,26 +710,43 @@ export function computePeriodSummary(
     }
     dailySeries = currentPeriod.days.map((d) => dailyMap.get(d.iso)!);
   } else {
-    // Group monthly view cleanly into W1..W5 buckets (days 1-7, 8-14, 15-21, 22-28, 29-31)
+    // Group monthly view cleanly into W1..W5 buckets across the custom or calendar month window
     const totalDays = currentPeriod.days.length;
     const bucketCount = Math.ceil(totalDays / 7);
-    const shortMonth = currentPeriod.monthLabel.split(" ")[0].slice(0, 3);
+    const dayIndexMap = new Map<string, number>();
+    currentPeriod.days.forEach((d, i) => dayIndexMap.set(d.iso, i));
+
     dailySeries = Array.from({ length: bucketCount }, (_, idx) => {
-      const startDay = idx * 7 + 1;
-      const endDay = Math.min(totalDays, (idx + 1) * 7);
+      const startIdx = idx * 7;
+      const endIdx = Math.min(totalDays - 1, (idx + 1) * 7 - 1);
+      const startISO = currentPeriod.days[startIdx].iso;
+      const endISO = currentPeriod.days[endIdx].iso;
+      const [sy, sm, sd] = startISO.split("-").map(Number);
+      const [ey, em, ed] = endISO.split("-").map(Number);
+      const startLabel = new Date(sy, (sm || 1) - 1, sd || 1).toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+      });
+      const endLabel =
+        sm === em
+          ? String(ed)
+          : new Date(ey, (em || 1) - 1, ed || 1).toLocaleDateString("en-US", {
+              month: "short",
+              day: "numeric",
+            });
       return {
         dayShort: `W${idx + 1}`,
-        iso: currentPeriod.days[startDay - 1].iso,
-        detailLabel: `${shortMonth} ${startDay}-${endDay}`,
+        iso: startISO,
+        detailLabel: `${startLabel}-${endLabel}`,
         contributed: 0,
         spent: 0,
       };
     });
 
     for (const t of periodTransactions) {
-      const dayOfMonth = Number(t.transaction_date.slice(8, 10));
-      if (!dayOfMonth) continue;
-      const bucketIdx = Math.min(bucketCount - 1, Math.floor((dayOfMonth - 1) / 7));
+      const dayIdx = dayIndexMap.get(t.transaction_date);
+      if (dayIdx === undefined) continue;
+      const bucketIdx = Math.min(bucketCount - 1, Math.floor(dayIdx / 7));
       if (t.type === "contribution") {
         dailySeries[bucketIdx].contributed += t.amount;
       } else {
@@ -590,10 +778,18 @@ export function computePeriodSummary(
     .sort((a, b) => b.amount - a.amount);
 
   const activeWeekBoost =
-    currentPeriod.kind === "week" ? getBoostForWeek(weeklyBoosts, currentPeriod.startISO) : null;
-  const shareMultiplier = currentPeriod.kind === "month" ? 4 : 1;
-  const expectedShare =
-    memberWeeklyShare * shareMultiplier + (activeWeekBoost?.extraPerMember ?? 0);
+    budgetCycle === "weekly" && currentPeriod.kind === "week"
+      ? getBoostForWeek(weeklyBoosts, currentPeriod.startISO)
+      : null;
+  const baseExpectedShare =
+    budgetCycle === "monthly"
+      ? currentPeriod.kind === "month"
+        ? memberWeeklyShare
+        : Math.round(memberWeeklyShare / 4)
+      : currentPeriod.kind === "month"
+        ? memberWeeklyShare * 4
+        : memberWeeklyShare;
+  const expectedShare = baseExpectedShare + (activeWeekBoost?.extraPerMember ?? 0);
 
   const toCycleStartMs = (iso: string): number => {
     const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
@@ -612,8 +808,6 @@ export function computePeriodSummary(
     return `${y}-${m}-${d}`;
   };
 
-  // A fresh-start date (set when the week start day changes) means earlier weeks no longer
-  // create prior shortfall or carry-over credit; only contributions from that date count.
   const freshStartISO =
     cycleStartISO && /^\d{4}-\d{2}-\d{2}$/.test(cycleStartISO) ? cycleStartISO : null;
   const priorTransactions = transactions.filter(
@@ -660,7 +854,7 @@ export function computePeriodSummary(
 
     let carryOverCredit = 0;
     let priorShortfall = 0;
-    if (memberWeeklyShare > 0 && priorContributed > 0 && earliestPriorISO) {
+    if (budgetCycle === "weekly" && memberWeeklyShare > 0 && priorContributed > 0 && earliestPriorISO) {
       const joinedISO = member.joined_at ? member.joined_at.slice(0, 10) : earliestPriorISO;
       const rawAnchorISO =
         earliestMemberPriorISO && earliestMemberPriorISO < joinedISO

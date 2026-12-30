@@ -13,10 +13,13 @@ import {
   KeyRound,
   Lock,
   LogOut,
+  Monitor,
+  Moon,
   Pencil,
   Shield,
   ShieldAlert,
   Smartphone,
+  Sun,
   Trash2,
   Type,
   User,
@@ -30,9 +33,14 @@ import {
   type FontScalePreset,
 } from "../lib/fontScale";
 import { getInitials } from "../lib/format";
+import {
+  getThemePreference,
+  setThemePreference,
+  type ThemePreference,
+} from "../lib/theme";
 import type { Profile } from "../types";
 import { LegalModal, type LegalDocType } from "./LegalModal";
-import { SoftButton, SoftInput } from "./LightControls";
+import { SoftButton, SoftInput, SoftSegmented } from "./LightControls";
 import { MaskedSecretInput } from "./MaskedSecretInput";
 import { SupportAndAboutCard, type AppFeedbackInput } from "./SupportAndAboutCard";
 
@@ -138,6 +146,9 @@ export function AccountView({
   const [restoringBackup, setRestoringBackup] = useState(false);
   const [restoreMsg, setRestoreMsg] = useState<string | null>(null);
   const [restoreError, setRestoreError] = useState<string | null>(null);
+
+  // Appearance (Light / Dark / System)
+  const [themePref, setThemePref] = useState<ThemePreference>(() => getThemePreference());
 
   // Display text size engine (live preview before apply)
   const [textSizeOpen, setTextSizeOpen] = useState(false);
@@ -527,16 +538,55 @@ export function AccountView({
 
       </section>
 
-      {/* Display Settings (Web-native: Text Size) */}
+      {/* Display Settings (Web-native: Appearance & Text Size) */}
       <section className="rounded-2xl border border-stone-900/[0.08] bg-white overflow-hidden">
         <div className="px-4 pt-4 pb-2.5">
           <h3 className="text-base font-semibold text-[#1C1C1E]">Display</h3>
           <p className="text-xs text-[#52525B] mt-0.5">
-            Adjust text size in your browser
+            Theme and text size in your browser
           </p>
         </div>
 
         <div className="divide-y divide-stone-900/[0.06] border-t border-stone-900/[0.06]">
+          {/* Appearance (Light / Dark / System) */}
+          <div className="px-4 py-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#F6F5F2] text-[#8F703F]">
+                  {themePref === "dark" ? (
+                    <Moon className="h-4 w-4" />
+                  ) : themePref === "light" ? (
+                    <Sun className="h-4 w-4" />
+                  ) : (
+                    <Monitor className="h-4 w-4" />
+                  )}
+                </span>
+                <div className="min-w-0">
+                  <div className="text-sm font-medium text-[#1C1C1E]">Appearance</div>
+                  <div className="text-xs text-[#52525B]">
+                    Light, dark, or match your system
+                  </div>
+                </div>
+              </div>
+              <span className="shrink-0 rounded-lg bg-[#F6F5F2] px-2.5 py-1 text-xs font-medium capitalize text-[#1C1C1E]">
+                {themePref}
+              </span>
+            </div>
+            <SoftSegmented
+              value={themePref}
+              onValueChange={(v) => {
+                const next = v as ThemePreference;
+                setThemePref(next);
+                setThemePreference(next);
+              }}
+              items={[
+                { value: "light", label: "Light" },
+                { value: "dark", label: "Dark" },
+                { value: "system", label: "System" },
+              ]}
+            />
+          </div>
+
           {/* Text Size (compact when closed, live preview when expanded) */}
           {(() => {
             const appliedOpt = getFontScaleOption(appliedFontScale);

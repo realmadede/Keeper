@@ -44,6 +44,10 @@ create table if not exists public.households (
   weekly_budget_target bigint not null default 200000 check (weekly_budget_target between 0 and 10000000000),
   member_weekly_share bigint not null default 50000 check (member_weekly_share between 0 and 10000000000),
   invite_code text not null unique default public.generate_invite_code(),
+  week_start_day smallint check (week_start_day is null or week_start_day between 0 and 6),
+  week_cycle_start date,
+  budget_cycle text not null default 'weekly' check (budget_cycle in ('weekly', 'monthly')),
+  month_start_day smallint not null default 1 check (month_start_day between 1 and 28),
   created_by uuid references public.profiles(id) on delete set null,
   created_at timestamptz not null default now()
 );
@@ -2331,12 +2335,3 @@ $$;
 
 revoke all on function public.verify_statement_verification(uuid, text) from public, anon, authenticated;
 grant execute on function public.verify_statement_verification(uuid, text) to authenticated;
-
--- =========================================================================
--- 19. Shared Week Start & Fresh-Start Date
--- =========================================================================
-
-alter table public.households
-  add column if not exists week_start_day smallint
-    check (week_start_day is null or week_start_day between 0 and 6),
-  add column if not exists week_cycle_start date;

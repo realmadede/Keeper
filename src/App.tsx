@@ -20,19 +20,19 @@ import {
   Copy,
   Plus,
   RotateCw,
+  ShoppingBasket,
+  Sparkles,
   WifiOff,
   X,
 } from "lucide-react";
 import type { TransactionPrefill } from "./components/AddTransactionModal";
 import { AuthScreen } from "./components/AuthScreen";
-import { CategoryBreakdown } from "./components/CategoryBreakdown";
+import { HomeHeroCard } from "./components/HomeHeroCard";
+import { HomeInsightsCard } from "./components/HomeInsightsCard";
 import { HouseholdOnboarding } from "./components/HouseholdOnboarding";
-import { KpiCards } from "./components/KpiCards";
 import { SoftButton } from "./components/LightControls";
 import { LoadingSkeleton } from "./components/LoadingSkeleton";
-import { MonthlyRecapCard } from "./components/MonthlyRecapCard";
 import { TransactionList } from "./components/TransactionList";
-import { WeeklyBarChart } from "./components/WeeklyBarChart";
 import { WebSidebar } from "./components/WebSidebar";
 import { WelcomeScreen } from "./components/WelcomeScreen";
 
@@ -65,6 +65,7 @@ import {
   computeMonthlyRecap,
   computePoolLoanCashAdjustment,
   computePeriodSummary,
+  detectMonthlySwitchSuggestion,
   getBillDueStatus,
   getPeriodWindow,
   JS_DAY_SHORT,
@@ -105,19 +106,21 @@ import {
   shouldNotifyWeeklyCongrats,
 } from "./lib/overspendPlan";
 import { sanitizeInviteCode } from "./lib/security";
+import { applyTheme, subscribeThemeChanges } from "./lib/theme";
 import type { ActiveTab, BudgetSubTab, PeriodKey, Transaction, TransactionType } from "./types";
 
 const TAB_ORDER: ActiveTab[] = ["overview", "ledger", "budget", "household", "account"];
 const PENDING_JOIN_KEY = "keeper_pending_join_code";
 const PENDING_VERIFY_KEY = "keeper_pending_verify_code";
 const LAST_SEEN_PREFIX = "keeper_last_seen_v1:";
+const DISMISSED_MONTHLY_SUGGEST_KEY = "keeper_dismissed_monthly_suggest_v1";
 
 const TAB_TITLES: Record<ActiveTab, string> = {
-  overview: "Household overview",
-  ledger: "Household ledger",
-  budget: "Budget & house",
-  household: "My household",
-  account: "Account & support",
+  overview: "Home",
+  ledger: "Activity",
+  budget: "Plan",
+  household: "House",
+  account: "Account",
 };
 
 function readInitialJoinCode(): string | null {
@@ -165,6 +168,20 @@ export function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("overview");
   const [budgetSubTab, setBudgetSubTab] = useState<BudgetSubTab>("pool");
   const [periodKey, setPeriodKey] = useState<PeriodKey>("this_week");
+  const [dismissedMonthlyTxId, setDismissedMonthlyTxId] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(DISMISSED_MONTHLY_SUGGEST_KEY);
+    } catch {
+      return null;
+    }
+  });
+  const [switchingToMonthly, setSwitchingToMonthly] = useState(false);
+
+  // Keep live OS theme changes synced when Appearance is set to System
+  useEffect(() => {
+    applyTheme();
+    return subscribeThemeChanges(() => {});
+  }, []);
   const [modalOpen, setModalOpen] = useState(false);
   const [modalInitialType, setModalInitialType] = useState<TransactionType>("expense");
   const [prefillDraft, setPrefillDraft] = useState<TransactionPrefill | null>(null);
@@ -368,9 +385,17 @@ export function App() {
   );
 
   const activeIndex = TAB_ORDER.indexOf(activeTab);
+  const budgetCycle = store.household?.budget_cycle ?? "weekly";
+  const monthStartDay = Math.min(28, Math.max(1, Math.round(store.household?.month_start_day ?? 1)));
+
+  useEffect(() => {
+    if (!store.household?.id) return;
+    setPeriodKey(budgetCycle === "monthly" ? "this_month" : "this_week");
+  }, [budgetCycle, store.household?.id]);
+
   const periodWindow = useMemo(
-    () => getPeriodWindow(periodKey, new Date(), weekStartInfo.startDay),
-    [periodKey, weekStartInfo.startDay],
+    () => getPeriodWindow(periodKey, new Date(), weekStartInfo.startDay, monthStartDay),
+    [monthStartDay, periodKey, weekStartInfo.startDay],
   );
 
   // Clear pending invite code once the user is inside a household, or auto-join right after auth
@@ -422,8 +447,12 @@ export function App() {
       store.household.weekly_boosts,
       store.household.week_cycle_start,
       computePoolLoanCashAdjustment(store.householdLoans, store.householdLoanRepayments),
+      budgetCycle,
+      monthStartDay,
     );
   }, [
+    budgetCycle,
+    monthStartDay,
     periodKey,
     store.household,
     store.householdLoanRepayments,
@@ -442,10 +471,35 @@ export function App() {
     [store.needs],
   );
 
-  // Weekly budget overspend detection (evaluated on current week regardless of active filter)
+  // Cycle-aware overspend detection
   const weeklyOverspend = useMemo(() => {
     if (!store.household || store.household.weekly_budget_target <= 0) {
       return { amount: 0, target: 0, weekStartISO: "" };
+    }
+    if (budgetCycle === "monthly") {
+      const thisMonthWin = getPeriodWindow(
+        "this_month",
+        new Date(),
+        weekStartInfo.startDay,
+        monthStartDay,
+      );
+      const thisMonthSum = computePeriodSummary(
+        store.transactions,
+        store.members,
+        store.household.member_weekly_share,
+        "this_month",
+        new Date(),
+        weekStartInfo.startDay,
+        store.household.weekly_budget_target,
+        store.household.weekly_boosts,
+        store.household.week_cycle_start,
+        0,
+        "monthly",
+        monthStartDay,
+      );
+      const effectiveTarget = Math.max(0, store.household.weekly_budget_target);
+      const over = Math.max(0, thisMonthSum.totalSpent - effectiveTarget);
+      return { amount: over, target: effectiveTarget, weekStartISO: thisMonthWin.startISO };
     }
     const thisWeekWin = getPeriodWindow("this_week", new Date(), weekStartInfo.startDay);
     const thisWeekSum = computePeriodSummary(
@@ -458,6 +512,9 @@ export function App() {
       store.household.weekly_budget_target,
       store.household.weekly_boosts,
       store.household.week_cycle_start,
+      0,
+      "weekly",
+      monthStartDay,
     );
     const evalPlan = evaluateOverspendPlan(
       store.household.overspend_plan,
@@ -472,7 +529,49 @@ export function App() {
     );
     const over = Math.max(0, thisWeekSum.totalSpent - effectiveTarget);
     return { amount: over, target: effectiveTarget, weekStartISO: thisWeekWin.startISO };
-  }, [store.household, store.members, store.transactions, weekStartInfo.startDay]);
+  }, [budgetCycle, monthStartDay, store.household, store.members, store.transactions, weekStartInfo.startDay]);
+
+  const monthlySuggestion = useMemo(() => {
+    if (!store.household || budgetCycle !== "weekly") return null;
+    const thisWeekWin = getPeriodWindow("this_week", new Date(), weekStartInfo.startDay);
+    const suggestion = detectMonthlySwitchSuggestion({
+      budgetCycle,
+      memberWeeklyShare: store.household.member_weekly_share,
+      transactions: store.transactions,
+      weekStartISO: thisWeekWin.startISO,
+      weekEndISO: thisWeekWin.endISO,
+    });
+    if (!suggestion || suggestion.triggerTxId === dismissedMonthlyTxId) return null;
+    return suggestion;
+  }, [budgetCycle, dismissedMonthlyTxId, store.household, store.transactions, weekStartInfo.startDay]);
+
+  const handleDismissMonthlySuggestion = (txId: string) => {
+    setDismissedMonthlyTxId(txId);
+    try {
+      localStorage.setItem(DISMISSED_MONTHLY_SUGGEST_KEY, txId);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const handleAcceptMonthlySuggestion = async () => {
+    if (!monthlySuggestion || !store.household) return;
+    const memberCount = Math.max(1, store.members.length);
+    const totalMonthly = monthlySuggestion.suggestedShare * memberCount;
+    setSwitchingToMonthly(true);
+    try {
+      await store.updateBudget(totalMonthly, monthlySuggestion.suggestedShare, {
+        budgetCycle: "monthly",
+        monthStartDay: monthlySuggestion.suggestedMonthStartDay,
+      });
+      setPeriodKey("this_month");
+      showToast(
+        `Switched to Monthly budget (${formatTZS(totalMonthly)}/mo · ${formatTZS(monthlySuggestion.suggestedShare)}/member)`,
+      );
+    } finally {
+      setSwitchingToMonthly(false);
+    }
+  };
 
   // Pop up notification + toast when weekly spending exceeds budget (deduplicated per week/overage)
   useEffect(() => {
@@ -798,7 +897,7 @@ export function App() {
   }
 
   const periodOption = (key: PeriodKey): MenuEntry => {
-    const win = getPeriodWindow(key, new Date(), weekStartInfo.startDay);
+    const win = getPeriodWindow(key, new Date(), weekStartInfo.startDay, monthStartDay);
     return {
       label: win.label,
       icon:
@@ -821,6 +920,31 @@ export function App() {
   ];
 
   const isBrandNewHouse = store.transactions.length === 0;
+
+  const activeHeroBoost =
+    budgetCycle === "weekly" && periodWindow.kind === "week"
+      ? getBoostForWeek(store.household.weekly_boosts, periodWindow.startISO)
+      : null;
+  const activeHeroEval =
+    budgetCycle === "weekly" && periodWindow.kind === "week"
+      ? evaluateOverspendPlan(
+          store.household.overspend_plan,
+          periodWindow.startISO,
+          Math.max(1, store.members.length),
+        )
+      : null;
+  const heroBaseTarget =
+    budgetCycle === "monthly"
+      ? periodWindow.kind === "month"
+        ? store.household.weekly_budget_target
+        : Math.round(store.household.weekly_budget_target / 4)
+      : periodWindow.kind === "month"
+        ? store.household.weekly_budget_target * 4
+        : store.household.weekly_budget_target + (activeHeroBoost?.extraTotal ?? 0);
+  const effectiveHeroTarget = Math.max(
+    0,
+    heroBaseTarget - (activeHeroEval?.status === "active" ? activeHeroEval.budgetDeduction : 0),
+  );
 
   return (
     <SidebarProvider breakpoint={1024} className="h-dvh overflow-hidden bg-[#F6F5F2]">
@@ -1051,184 +1175,224 @@ export function App() {
                 </div>
               }
             >
-              {/* Screen 1: Home / Overview */}
+              {/* Screen 1: Home / Overview — Desktop 2-Column Hero + Forecast, Recent Activity Below */}
               {activeTab === "overview" && (
                 <div key="overview" className="keeper-tab-enter space-y-4 lg:space-y-5">
-              {/* New Roommate Activity Pill */}
-              {newTransactionIds.size > 0 && (
-                <div className="flex items-center justify-between gap-2 rounded-xl border border-stone-900/[0.08] bg-white px-3.5 py-2 text-xs">
-                  <span className="inline-flex items-center gap-2 font-medium text-[#1C1C1E]">
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#C6A87C]" />
-                    <Bell className="h-3.5 w-3.5 shrink-0 text-[#52525B]" />
-                    <span>
-                      {newTransactionIds.size}{" "}
-                      {newTransactionIds.size === 1 ? "new entry" : "new entries"} since your last
-                      visit
-                    </span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={markAllSeen}
-                    className="shrink-0 rounded-lg bg-[#1C1C1E] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#2C2C30] transition-colors cursor-pointer"
-                  >
-                    Mark seen
-                  </button>
-                </div>
-              )}
-
-              {/* Weekly On-Budget Congratulations Banner (once per completed on-budget week) */}
-              {showWeeklyCongratsCard && (
-                <div className="flex items-start justify-between gap-3 rounded-2xl border border-emerald-700/20 bg-emerald-50/85 px-3.5 py-3">
-                  <div className="flex items-start gap-2.5 min-w-0">
-                    <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-white">
-                      <Award className="h-4 w-4 text-[#E4CCA0]" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-emerald-900">
-                        Well done · On budget last week
+                  {/* Smart Auto-Detect Monthly Switch Suggestion (Liquid Glass Card) */}
+                  {monthlySuggestion && (
+                    <Glass className="rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-[#1C1C1E] text-[#E4CCA0]">
+                          <Sparkles className="h-3.5 w-3.5" />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-[#1C1C1E]">
+                            Looks like you&apos;re pooling monthly
+                          </div>
+                          <p className="mt-0.5 text-[11px] leading-snug text-[#52525B] tabular-nums">
+                            {monthlySuggestion.contributorName} recorded{" "}
+                            <strong className="text-[#1C1C1E]">
+                              {formatTZS(monthlySuggestion.detectedAmount)}
+                            </strong>
+                            . Switch to Monthly ({formatTZS(monthlySuggestion.suggestedShare)}/member ·{" "}
+                            {formatTZS(
+                              monthlySuggestion.suggestedShare * Math.max(1, store.members.length),
+                            )}{" "}
+                            total)?
+                          </p>
+                        </div>
                       </div>
-                      <p className="mt-0.5 text-[11px] leading-snug text-emerald-900/85 tabular-nums">
-                        {store.household.name} spent {formatTZS(lastWeekCongrats.spentAmount)} of{" "}
-                        {formatTZS(lastWeekCongrats.targetAmount)} ({lastWeekCongrats.rangeLabel})
-                        {lastWeekCongrats.savedAmount > 0
-                          ? ` — saved ${formatTZS(lastWeekCongrats.savedAmount)}`
-                          : " — right on target"}
-                        .
-                      </p>
-                      {summary.allTimeBalance > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPeriodKey("this_week");
-                            setBudgetSubTab("pool");
-                            handleSelectTab("budget");
-                          }}
-                          className="mt-1.5 inline-flex items-center rounded-lg border border-emerald-800/20 bg-white px-2.5 py-1 text-[11px] font-medium text-emerald-900 hover:bg-emerald-100/60 cursor-pointer"
+                      <div className="flex shrink-0 items-center gap-2">
+                        <SoftButton
+                          variant="filled"
+                          disabled={switchingToMonthly}
+                          onClick={() => void handleAcceptMonthlySuggestion()}
+                          className="!h-9 text-xs font-medium"
                         >
-                          Use leftover to lower this week&apos;s shares
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    aria-label="Dismiss weekly congratulations"
-                    onClick={() => {
-                      dismissWeeklyCongrats(store.household!.id, lastWeekCongrats.weekStartISO);
-                      setDismissedCongratsWeek(lastWeekCongrats.weekStartISO);
-                    }}
-                    className="rounded-lg p-1 text-emerald-800/70 hover:bg-emerald-100 hover:text-emerald-900 cursor-pointer"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              )}
+                          {switchingToMonthly ? "Switching..." : "Switch to Monthly"}
+                        </SoftButton>
+                        <SoftButton
+                          onClick={() =>
+                            handleDismissMonthlySuggestion(monthlySuggestion.triggerTxId)
+                          }
+                          className="!h-9 text-xs font-medium"
+                        >
+                          Keep Weekly
+                        </SoftButton>
+                      </div>
+                    </Glass>
+                  )}
 
-              {/* Quick Overspend / Bills Due / House Needs Reminder Strip */}
-              {(weeklyOverspend.amount > 0 || dueSoonBillsCount > 0 || pendingNeedsCount > 0) && (
-                <div className="flex flex-wrap items-center gap-2">
-                  {weeklyOverspend.amount > 0 && (
+                  {/* Single Priority-Ranked Status Pill */}
+                  {weeklyOverspend.amount > 0 ? (
                     <button
                       type="button"
                       onClick={() => {
-                        setPeriodKey("this_week");
+                        setPeriodKey(budgetCycle === "monthly" ? "this_month" : "this_week");
                         setBudgetSubTab("pool");
                         handleSelectTab("budget");
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-700/25 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-800 hover:bg-rose-100/70 transition-colors cursor-pointer"
+                      className="flex w-full items-center justify-between gap-2 rounded-2xl border border-rose-700/20 bg-rose-50/90 px-3.5 py-2.5 text-left text-xs font-medium text-rose-800 cursor-pointer"
                     >
-                      <AlertTriangle className="h-3.5 w-3.5 text-rose-700" />
-                      <span>Overspent by {formatTZS(weeklyOverspend.amount)}</span>
+                      <span className="inline-flex items-center gap-2 min-w-0">
+                        <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-700" />
+                        <span className="truncate">
+                          Overspent {budgetCycle === "monthly" ? "monthly" : "weekly"} budget by{" "}
+                          {formatTZS(weeklyOverspend.amount)}
+                        </span>
+                      </span>
+                      <span className="shrink-0 font-semibold text-rose-900">Review</span>
                     </button>
-                  )}
-                  {dueSoonBillsCount > 0 && (
+                  ) : dueSoonBillsCount > 0 ? (
                     <button
                       type="button"
                       onClick={() => {
                         setBudgetSubTab("bills");
                         handleSelectTab("budget");
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-stone-900/[0.08] bg-white px-3 py-1.5 text-xs font-medium text-[#1C1C1E] hover:bg-stone-50 transition-colors cursor-pointer"
+                      className="flex w-full items-center justify-between gap-2 rounded-2xl border border-stone-900/[0.08] bg-white px-3.5 py-2.5 text-left text-xs font-medium text-[#1C1C1E] cursor-pointer"
                     >
-                      <span className="h-1.5 w-1.5 rounded-full bg-[#C6A87C]" />
-                      <CalendarClock className="h-3.5 w-3.5 text-[#52525B]" />
-                      <span>
-                        {dueSoonBillsCount} {dueSoonBillsCount === 1 ? "bill" : "bills"} due soon
+                      <span className="inline-flex items-center gap-2 min-w-0">
+                        <span className="h-2 w-2 shrink-0 rounded-full bg-[#C6A87C]" />
+                        <CalendarClock className="h-3.5 w-3.5 shrink-0 text-[#8F703F]" />
+                        <span className="truncate">
+                          {dueSoonBillsCount} {dueSoonBillsCount === 1 ? "bill" : "bills"} due soon
+                        </span>
                       </span>
+                      <span className="shrink-0 text-[#8F703F]">Open</span>
                     </button>
-                  )}
-                  {pendingNeedsCount > 0 && (
+                  ) : newTransactionIds.size > 0 ? (
+                    <Glass className="flex items-center justify-between gap-2 rounded-2xl px-3.5 py-2 text-xs">
+                      <span className="inline-flex items-center gap-2 font-medium text-[#1C1C1E]">
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#C6A87C]" />
+                        <span>
+                          {newTransactionIds.size}{" "}
+                          {newTransactionIds.size === 1
+                            ? "new roommate entry"
+                            : "new roommate entries"}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={markAllSeen}
+                        className="shrink-0 rounded-full bg-[#1C1C1E] px-2.5 py-1 text-[11px] font-medium text-white cursor-pointer"
+                      >
+                        Mark seen
+                      </button>
+                    </Glass>
+                  ) : showWeeklyCongratsCard ? (
+                    <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-700/20 bg-emerald-50/85 px-3.5 py-2.5 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPeriodKey("this_week");
+                          setBudgetSubTab("pool");
+                          handleSelectTab("budget");
+                        }}
+                        className="flex items-center gap-2 min-w-0 text-left cursor-pointer"
+                      >
+                        <Award className="h-4 w-4 shrink-0 text-emerald-700" />
+                        <span className="truncate font-medium text-emerald-900">
+                          On budget last week
+                          {lastWeekCongrats.savedAmount > 0
+                            ? ` · saved ${formatTZS(lastWeekCongrats.savedAmount)}`
+                            : ""}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Dismiss weekly congratulations"
+                        onClick={() => {
+                          dismissWeeklyCongrats(store.household!.id, lastWeekCongrats.weekStartISO);
+                          setDismissedCongratsWeek(lastWeekCongrats.weekStartISO);
+                        }}
+                        className="rounded-lg p-1 text-emerald-800/70 hover:text-emerald-900 cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ) : pendingNeedsCount > 0 ? (
                     <button
                       type="button"
                       onClick={() => {
                         setBudgetSubTab("needs");
                         handleSelectTab("budget");
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-stone-900/[0.08] bg-white px-3 py-1.5 text-xs font-medium text-[#52525B] hover:bg-stone-50 hover:text-[#1C1C1E] transition-colors cursor-pointer"
+                      className="flex w-full items-center justify-between gap-2 rounded-2xl border border-stone-900/[0.08] bg-white px-3.5 py-2.5 text-left text-xs font-medium text-[#52525B] cursor-pointer"
                     >
-                      <span>
-                        {pendingNeedsCount} house {pendingNeedsCount === 1 ? "need" : "needs"} to
-                        restock
+                      <span className="inline-flex items-center gap-2 min-w-0">
+                        <ShoppingBasket className="h-3.5 w-3.5 shrink-0 text-[#8F703F]" />
+                        <span className="truncate">
+                          {pendingNeedsCount} house {pendingNeedsCount === 1 ? "need" : "needs"} to
+                          restock
+                        </span>
                       </span>
+                      <span className="shrink-0 text-[#1C1C1E]">View</span>
                     </button>
+                  ) : null}
+
+                  {/* Actionable First-Time Household Guide */}
+                  {isBrandNewHouse && (
+                    <section className="rounded-2xl border border-stone-900/[0.08] bg-white p-4 space-y-3">
+                      <div>
+                        <h2 className="text-sm font-semibold text-[#1C1C1E]">
+                          {store.household.name} is ready
+                        </h2>
+                        <p className="mt-0.5 text-xs text-[#52525B]">
+                          Record your first contribution or share the invite key with your roommates
+                        </p>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <SoftButton
+                          variant="filled"
+                          onClick={() => handleOpenAdd("contribution")}
+                          icon={<Plus className="h-3.5 w-3.5" />}
+                          className="w-full !h-9 text-xs font-medium"
+                        >
+                          First contribution
+                        </SoftButton>
+                        <SoftButton
+                          onClick={() => void handleCopyInviteQuick(store.household!.invite_code)}
+                          icon={<Copy className="h-3.5 w-3.5" />}
+                          className="w-full !h-9 text-xs font-medium"
+                        >
+                          Copy invite key
+                        </SoftButton>
+                      </div>
+                    </section>
                   )}
-                </div>
-              )}
 
-              {/* Actionable First-Time Household Guide */}
-              {isBrandNewHouse && (
-                <section className="rounded-2xl border border-stone-900/[0.08] bg-white p-4 space-y-3">
-                  <div>
-                    <h2 className="text-sm font-semibold text-[#1C1C1E]">
-                      {store.household.name} is ready
-                    </h2>
-                    <p className="mt-0.5 text-xs text-[#52525B]">
-                      Record your first weekly contribution or copy the invite key for your roommates
-                    </p>
+                  {/* Desktop 2-Column Hero + Spend Trajectory & Forecast */}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
+                    <div className="lg:col-span-6 min-w-0">
+                      <HomeHeroCard
+                        allTimeBalance={summary.allTimeBalance}
+                        totalContributed={summary.effectiveTotalContributed}
+                        totalSpent={summary.totalSpent}
+                        effectiveTarget={effectiveHeroTarget}
+                        appliedAdvanceCredit={summary.appliedAdvanceCredit}
+                        reservedForFutureWeeks={summary.reservedForFutureWeeks}
+                        periodLabel={periodWindow.label}
+                        comparisonLabel={periodWindow.comparisonLabel}
+                        spentDeltaPct={summary.spentDeltaPct}
+                        memberStatuses={summary.memberStatuses}
+                        currentUserId={store.profile.id}
+                        onOpenPool={() => {
+                          setBudgetSubTab("pool");
+                          handleSelectTab("budget");
+                        }}
+                      />
+                    </div>
+                    <div className="lg:col-span-6 min-w-0">
+                      <HomeInsightsCard
+                        categories={summary.categories}
+                        transactions={store.transactions}
+                        periodWindow={periodWindow}
+                        effectiveTarget={effectiveHeroTarget}
+                        onOpenLedger={() => handleSelectTab("ledger")}
+                      />
+                    </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <SoftButton
-                      variant="filled"
-                      onClick={() => handleOpenAdd("contribution")}
-                      icon={<Plus className="h-3.5 w-3.5" />}
-                      className="w-full !h-9 text-xs font-medium"
-                    >
-                      First contribution
-                    </SoftButton>
-                    <SoftButton
-                      onClick={() => void handleCopyInviteQuick(store.household!.invite_code)}
-                      icon={<Copy className="h-3.5 w-3.5" />}
-                      className="w-full !h-9 text-xs font-medium"
-                    >
-                      Copy invite key
-                    </SoftButton>
-                  </div>
-                </section>
-              )}
-
-              <KpiCards
-                totalSpent={summary.totalSpent}
-                totalContributed={summary.effectiveTotalContributed}
-                appliedAdvanceCredit={summary.appliedAdvanceCredit}
-                reservedForFutureWeeks={summary.reservedForFutureWeeks}
-                remainingBalance={summary.remainingBalance}
-                allTimeBalance={summary.allTimeBalance}
-                periodLabel={periodWindow.label}
-                comparisonLabel={periodWindow.comparisonLabel}
-                spentDeltaPct={summary.spentDeltaPct}
-                contributedDeltaPct={summary.contributedDeltaPct}
-              />
-
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
-                <div className="lg:col-span-7 space-y-4 lg:space-y-5 min-w-0">
-                  <WeeklyBarChart
-                    dailySeries={summary.dailySeries}
-                    periodKind={periodWindow.kind}
-                    comparisonLabel={periodWindow.comparisonLabel}
-                    spentDeltaPct={summary.spentDeltaPct}
-                    appliedAdvanceCredit={summary.appliedAdvanceCredit}
-                    reservedForFutureWeeks={summary.reservedForFutureWeeks}
-                  />
 
                   <TransactionList
                     title="Recent activity"
@@ -1241,47 +1405,30 @@ export function App() {
                     onViewAll={() => handleSelectTab("ledger")}
                   />
                 </div>
+              )}
 
-                <div className="lg:col-span-5 space-y-4 lg:space-y-5 min-w-0">
-                  <CategoryBreakdown
-                    categories={summary.categories}
-                    totalSpent={summary.totalSpent}
-                    periodKind={periodWindow.kind}
-                    comparisonLabel={periodWindow.comparisonLabel}
-                    spentDeltaPct={summary.spentDeltaPct}
-                    onViewAll={() => handleSelectTab("ledger")}
-                  />
-
-                  <MonthlyRecapCard
-                    recap={monthlyRecap}
-                    onDownloadMonthlyPdf={handleExportLedgerPdf}
+              {/* Screen 2: Activity (Ledger) */}
+              {activeTab === "ledger" && (
+                <div key="ledger" className="keeper-tab-enter">
+                  <LedgerView
+                    householdName={store.household.name}
+                    transactions={store.transactions}
+                    members={store.members}
+                    monthlyRecap={monthlyRecap}
+                    currentUserId={store.profile.id}
+                    newTransactionIds={newTransactionIds}
+                    externalQuery={sidebarSearchQuery}
+                    onExternalQueryChange={setSidebarSearchQuery}
+                    onEdit={handleOpenEdit}
+                    onDelete={handleDeleteTransaction}
+                    onExportPdf={handleExportLedgerPdf}
+                    onOpenVerifyPdf={() => {
+                      setVerifyInitialCode(null);
+                      setVerifyModalOpen(true);
+                    }}
                   />
                 </div>
-              </div>
-              </div>
-            )}
-
-            {/* Screen 2: Ledger */}
-            {activeTab === "ledger" && (
-              <div key="ledger" className="keeper-tab-enter">
-                <LedgerView
-                  householdName={store.household.name}
-                  transactions={store.transactions}
-                  members={store.members}
-                  currentUserId={store.profile.id}
-                  newTransactionIds={newTransactionIds}
-                  externalQuery={sidebarSearchQuery}
-                  onExternalQueryChange={setSidebarSearchQuery}
-                  onEdit={handleOpenEdit}
-                  onDelete={handleDeleteTransaction}
-                  onExportPdf={handleExportLedgerPdf}
-                  onOpenVerifyPdf={() => {
-                    setVerifyInitialCode(null);
-                    setVerifyModalOpen(true);
-                  }}
-                />
-              </div>
-            )}
+              )}
 
             {/* Screen 3: Budget, Recurring Bills & House Needs */}
             {activeTab === "budget" && (

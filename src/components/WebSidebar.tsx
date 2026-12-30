@@ -21,9 +21,8 @@ import {
   Home,
   PieChart,
   Plus,
+  ReceiptText,
   ShieldCheck,
-  ShoppingBag,
-  User,
   Users,
 } from "lucide-react";
 import { getInitials } from "../lib/format";
@@ -54,10 +53,9 @@ const NAV_ITEMS: Array<{
   Icon: typeof Home;
 }> = [
   { value: "overview", label: "Home", Icon: Home },
-  { value: "ledger", label: "Ledger", Icon: ShoppingBag },
-  { value: "budget", label: "Budget", Icon: PieChart },
+  { value: "ledger", label: "Activity", Icon: ReceiptText },
+  { value: "budget", label: "Plan", Icon: PieChart },
   { value: "household", label: "House", Icon: Users },
-  { value: "account", label: "Account", Icon: User },
 ];
 
 export function WebSidebar({
@@ -116,7 +114,7 @@ export function WebSidebar({
         {!isCollapsed && (
           <SearchField
             size="md"
-            placeholder="Search ledger..."
+            placeholder="Search activity..."
             value={searchQuery}
             onValueChange={(val) => {
               onSearchChange(val);

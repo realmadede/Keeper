@@ -62,6 +62,7 @@ import {
 import { isSupabaseConfigured, supabase } from "../lib/supabase";
 import type {
   BillPaymentRecord,
+  BudgetCycle,
   DebtPayment,
   ExpenseCategoryId,
   Household,
@@ -81,6 +82,39 @@ import type {
   WeeklyBoostEntry,
   WeeklySurplusPlan,
 } from "../types";
+
+const BUDGET_CYCLE_LOCAL_PREFIX = "keeper_budget_cycle_v1:";
+
+function loadLocalBudgetCycle(
+  householdId: string,
+): { budget_cycle: BudgetCycle; month_start_day: number } | null {
+  try {
+    const raw = localStorage.getItem(`${BUDGET_CYCLE_LOCAL_PREFIX}${householdId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { budget_cycle?: unknown; month_start_day?: unknown };
+    const cycle: BudgetCycle = parsed.budget_cycle === "monthly" ? "monthly" : "weekly";
+    const rawDay = Number(parsed.month_start_day);
+    const day = Number.isFinite(rawDay) ? Math.min(28, Math.max(1, Math.round(rawDay))) : 1;
+    return { budget_cycle: cycle, month_start_day: day };
+  } catch {
+    return null;
+  }
+}
+
+function saveLocalBudgetCycle(
+  householdId: string,
+  budgetCycle: BudgetCycle,
+  monthStartDay: number,
+): void {
+  try {
+    localStorage.setItem(
+      `${BUDGET_CYCLE_LOCAL_PREFIX}${householdId}`,
+      JSON.stringify({ budget_cycle: budgetCycle, month_start_day: monthStartDay }),
+    );
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 const authRateLimiter = createRateLimiter(5, 5 * 60 * 1000);
 const resetRateLimiter = createRateLimiter(3, 10 * 60 * 1000);
@@ -207,7 +241,11 @@ export interface KeeperStore {
   decideHouseholdLoanRepayment: (repaymentId: string, confirm: boolean) => Promise<void>;
   cancelHouseholdLoanRepayment: (repaymentId: string) => Promise<void>;
   deleteBill: (id: string) => Promise<void>;
-  updateBudget: (weeklyBudget: number, memberShare: number) => Promise<void>;
+  updateBudget: (
+    weeklyBudget: number,
+    memberShare: number,
+    options?: { budgetCycle?: BudgetCycle; monthStartDay?: number },
+  ) => Promise<void>;
   updateWeekStart: (day: number | null) => Promise<void>;
   updateOverspendPlan: (plan: OverspendRecoveryPlan | null) => Promise<void>;
   updateSurplusPlan: (plan: WeeklySurplusPlan | null) => Promise<void>;
@@ -684,11 +722,22 @@ export function useKeeperStore(): KeeperStore {
         const resolvedWeeklyBoosts = Array.isArray(h.weekly_boosts)
           ? (h.weekly_boosts as WeeklyBoostEntry[])
           : loadLocalWeeklyBoosts(String(h.id));
+        const localCycle = loadLocalBudgetCycle(String(h.id));
+        const resolvedBudgetCycle: BudgetCycle =
+          h.budget_cycle === "monthly" || h.budget_cycle === "weekly"
+            ? h.budget_cycle
+            : (localCycle?.budget_cycle ?? "weekly");
+        const rawMonthStart = Number(h.month_start_day ?? localCycle?.month_start_day ?? 1);
+        const resolvedMonthStartDay = Number.isFinite(rawMonthStart)
+          ? Math.min(28, Math.max(1, Math.round(rawMonthStart)))
+          : 1;
         const resolvedHousehold: Household = {
           ...h,
           currency: "TZS",
           weekly_budget_target: Number(h.weekly_budget_target),
           member_weekly_share: Number(h.member_weekly_share),
+          budget_cycle: resolvedBudgetCycle,
+          month_start_day: resolvedMonthStartDay,
           overspend_plan: resolvedOverspendPlan,
           surplus_plan: resolvedSurplusPlan,
           weekly_boosts: resolvedWeeklyBoosts,
@@ -3691,11 +3740,22 @@ export function useKeeperStore(): KeeperStore {
   );
 
   const updateBudget = useCallback(
-    async (weeklyBudget: number, memberShare: number) => {
+    async (
+      weeklyBudget: number,
+      memberShare: number,
+      options?: { budgetCycle?: BudgetCycle; monthStartDay?: number },
+    ) => {
       setError(null);
       if (!household) return;
       const roundedBudget = Math.round(weeklyBudget);
       const roundedShare = Math.round(memberShare);
+      const nextCycle: BudgetCycle = options?.budgetCycle ?? household.budget_cycle ?? "weekly";
+      const nextMonthStart = Math.min(
+        28,
+        Math.max(1, Math.round(options?.monthStartDay ?? household.month_start_day ?? 1)),
+      );
+
+      saveLocalBudgetCycle(household.id, nextCycle, nextMonthStart);
 
       if (isDemoMode) {
         setHousehold((prev) =>
@@ -3704,13 +3764,15 @@ export function useKeeperStore(): KeeperStore {
                 ...prev,
                 weekly_budget_target: roundedBudget,
                 member_weekly_share: roundedShare,
+                budget_cycle: nextCycle,
+                month_start_day: nextMonthStart,
               }
             : prev,
         );
         void recordActivityLog(
           "update_budget",
           "budget",
-          `Set weekly target to ${formatTZS(roundedBudget)} (${formatTZS(roundedShare)}/member)`,
+          `Set ${nextCycle} budget to ${formatTZS(roundedBudget)} (${formatTZS(roundedShare)}/member)`,
         );
         return;
       }
@@ -3727,10 +3789,32 @@ export function useKeeperStore(): KeeperStore {
         setError(err.message);
         throw err;
       }
+      try {
+        await supabase
+          .from("households")
+          .update({
+            budget_cycle: nextCycle,
+            month_start_day: nextMonthStart,
+          })
+          .eq("id", household.id);
+      } catch {
+        // Optional DB columns may not exist yet
+      }
+      setHousehold((prev) =>
+        prev
+          ? {
+              ...prev,
+              weekly_budget_target: roundedBudget,
+              member_weekly_share: roundedShare,
+              budget_cycle: nextCycle,
+              month_start_day: nextMonthStart,
+            }
+          : prev,
+      );
       void recordActivityLog(
         "update_budget",
         "budget",
-        `Set weekly target to ${formatTZS(roundedBudget)} (${formatTZS(roundedShare)}/member)`,
+        `Set ${nextCycle} budget to ${formatTZS(roundedBudget)} (${formatTZS(roundedShare)}/member)`,
       );
       await fetchHouseholdBundle(profile.id);
     },
