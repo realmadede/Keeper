@@ -1493,7 +1493,9 @@ export function BudgetView({
                                   ? "Partial"
                                   : "Pending"}
                         </span>
-                        {!done && effectiveRemainingDue > 0 && (
+                        {!done &&
+                          effectiveRemainingDue > 0 &&
+                          status.member.user_id !== currentUserId && (
                           <button
                             type="button"
                             disabled={isSendingRemind}
