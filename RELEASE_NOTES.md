@@ -1,4 +1,2 @@
-- Added Weekly & Monthly budget cycle support with custom month start day (1st–28th) while preserving your Saturday weekly cycle.
-- Single-input member share automatically calculates your total house budget (e.g. 3 members × TZS 60,000 = TZS 180,000/month).
-- Added a Liquid Glass 1-tap Monthly switch suggestion when a lump-sum contribution (>= 4× weekly share) is recorded on a Weekly plan.
-- Added an interactive Champagne Brass Spend Trajectory & Forecast curve inside Home → Insights with touch scrubbing, budget ceiling line, daily pace, projected total, and safe daily spend left.
+- Fixed System dark mode detection on Android by switching Keeper's native Activity theme to DayNight and bridging Android's night-mode setting directly into the app.
+- Added Matte Obsidian night-mode launch and status bar colors to eliminate white launch flashes in Dark Mode.

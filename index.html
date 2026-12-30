@@ -3,16 +3,20 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#F6F5F2" />
     <script>
       (function () {
         try {
           var pref = localStorage.getItem("keeper_theme_pref_v1") || "system";
-          var dark =
-            pref === "dark" ||
-            (pref === "system" &&
-              window.matchMedia &&
-              window.matchMedia("(prefers-color-scheme: dark)").matches);
+          var sysDark =
+            typeof window.__KEEPER_NATIVE_DARK__ === "boolean"
+              ? window.__KEEPER_NATIVE_DARK__
+              : Boolean(
+                  window.matchMedia &&
+                    window.matchMedia("(prefers-color-scheme: dark)").matches
+                );
+          var dark = pref === "dark" || (pref === "system" && sysDark);
           var theme = dark ? "dark" : "light";
           document.documentElement.dataset.theme = theme;
           document.documentElement.dataset.themePref = pref;

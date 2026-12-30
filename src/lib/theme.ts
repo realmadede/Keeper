@@ -19,8 +19,18 @@ export function getThemePreference(): ThemePreference {
   return "system";
 }
 
+declare global {
+  interface Window {
+    __KEEPER_NATIVE_DARK__?: boolean;
+  }
+}
+
 export function getSystemPrefersDark(): boolean {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+  if (typeof window === "undefined") return false;
+  if (typeof window.__KEEPER_NATIVE_DARK__ === "boolean") {
+    return window.__KEEPER_NATIVE_DARK__;
+  }
+  if (typeof window.matchMedia !== "function") {
     return false;
   }
   return window.matchMedia("(prefers-color-scheme: dark)").matches;
@@ -75,17 +85,23 @@ export function subscribeThemeChanges(
     }
   };
 
-  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
-    mql = window.matchMedia("(prefers-color-scheme: dark)");
-    if (typeof mql.addEventListener === "function") {
-      mql.addEventListener("change", onSystemChange);
-    } else if (typeof mql.addListener === "function") {
-      mql.addListener(onSystemChange);
+  if (typeof window !== "undefined") {
+    window.addEventListener("keeper-native-theme", onSystemChange);
+    if (typeof window.matchMedia === "function") {
+      mql = window.matchMedia("(prefers-color-scheme: dark)");
+      if (typeof mql.addEventListener === "function") {
+        mql.addEventListener("change", onSystemChange);
+      } else if (typeof mql.addListener === "function") {
+        mql.addListener(onSystemChange);
+      }
     }
   }
 
   return () => {
     themeListeners.delete(listener);
+    if (typeof window !== "undefined") {
+      window.removeEventListener("keeper-native-theme", onSystemChange);
+    }
     if (mql) {
       if (typeof mql.removeEventListener === "function") {
         mql.removeEventListener("change", onSystemChange);

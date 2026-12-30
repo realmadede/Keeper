@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="colorPrimary">#1C1C1E</color>
+    <color name="colorPrimaryDark">#121214</color>
+    <color name="colorAccent">#E4CCA0</color>
+    <color name="keeperCanvas">#121214</color>
+</resources>
