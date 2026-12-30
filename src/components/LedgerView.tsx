@@ -1,6 +1,15 @@
 import { useMemo, useState } from "react";
-import { SearchField } from "glisse";
-import { FileText, RotateCcw, SearchX, ShieldCheck } from "lucide-react";
+import { Menu, Modal, SearchField, type MenuEntry } from "glisse";
+import {
+  FileText,
+  MoreHorizontal,
+  RotateCcw,
+  SearchX,
+  ShieldCheck,
+  SlidersHorizontal,
+  X,
+} from "lucide-react";
+import type { MonthlyRecap } from "../lib/analytics";
 import { formatTZS, getInitials } from "../lib/format";
 import {
   EXPENSE_CATEGORIES,
@@ -29,6 +38,7 @@ interface LedgerViewProps {
   householdName: string;
   transactions: Transaction[];
   members?: HouseholdMember[];
+  monthlyRecap?: MonthlyRecap;
   currentUserId: string;
   newTransactionIds?: Set<string>;
   onEdit: (tx: Transaction) => void;
@@ -41,6 +51,7 @@ export function LedgerView({
   householdName: _householdName,
   transactions,
   members = [],
+  monthlyRecap,
   currentUserId,
   newTransactionIds,
   onEdit,
@@ -53,6 +64,7 @@ export function LedgerView({
   const [categoryFilter, setCategoryFilter] = useState<"all" | ExpenseCategoryId>("all");
   const [memberFilter, setMemberFilter] = useState<string>("all");
   const [monthFilter, setMonthFilter] = useState<string>("all");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [exportingPdf, setExportingPdf] = useState(false);
 
@@ -65,12 +77,12 @@ export function LedgerView({
     return Array.from(set).sort((a, b) => (a > b ? -1 : 1));
   }, [transactions]);
 
-  const hasActiveFilters =
-    query.trim().length > 0 ||
-    filter !== "all" ||
-    categoryFilter !== "all" ||
-    memberFilter !== "all" ||
-    monthFilter !== "all";
+  const sheetFilterCount =
+    (memberFilter !== "all" ? 1 : 0) +
+    (monthFilter !== "all" ? 1 : 0) +
+    (categoryFilter !== "all" ? 1 : 0);
+
+  const hasActiveFilters = query.trim().length > 0 || filter !== "all" || sheetFilterCount > 0;
 
   const resetFilters = () => {
     setQuery("");
@@ -117,10 +129,7 @@ export function LedgerView({
     });
   }, [categoryFilter, filter, memberFilter, monthFilter, query, transactions]);
 
-  const paginated = useMemo(
-    () => filtered.slice(0, visibleCount),
-    [filtered, visibleCount],
-  );
+  const paginated = useMemo(() => filtered.slice(0, visibleCount), [filtered, visibleCount]);
   const remainingCount = Math.max(0, filtered.length - paginated.length);
 
   const totals = useMemo(() => {
@@ -161,231 +170,165 @@ export function LedgerView({
     }
   };
 
+  const handleExportMonthlyRecap = async () => {
+    if (!monthlyRecap || monthlyRecap.monthTransactions.length === 0 || exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      await onExportPdf(monthlyRecap.monthTransactions, `${monthlyRecap.monthLabel} recap`);
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
+  const moreMenuItems: MenuEntry[] = [
+    {
+      label: exportingPdf ? "Preparing PDF..." : `Export filtered PDF (${filtered.length})`,
+      icon: <FileText className="h-3.5 w-3.5" />,
+      disabled: filtered.length === 0 || exportingPdf,
+      onSelect: () => void handleExportPdf(),
+    },
+    ...(monthlyRecap && monthlyRecap.monthTransactions.length > 0
+      ? [
+          {
+            label: `Download ${monthlyRecap.monthShort} recap PDF`,
+            icon: <FileText className="h-3.5 w-3.5" />,
+            disabled: exportingPdf,
+            onSelect: () => void handleExportMonthlyRecap(),
+          } as MenuEntry,
+        ]
+      : []),
+    "separator",
+    {
+      label: "Verify PDF statement",
+      icon: <ShieldCheck className="h-3.5 w-3.5" />,
+      onSelect: onOpenVerifyPdf,
+    },
+  ];
+
+  const activeMemberName =
+    memberFilter !== "all"
+      ? members.find((m) => m.user_id === memberFilter)?.profile.full_name.split(" ")[0]
+      : null;
+
   return (
-    <div className="space-y-4">
-      <div className="space-y-2.5">
-        <SearchField
-          size="lg"
-          placeholder="Search ledger"
-          value={query}
-          onValueChange={(v) => {
-            setQuery(v);
-            setVisibleCount(PAGE_SIZE);
-          }}
+    <div className="space-y-3.5">
+      {/* Search + Compact Filter & More Row */}
+      <div className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <SearchField
+            size="lg"
+            placeholder="Search activity"
+            value={query}
+            onValueChange={(v) => {
+              setQuery(v);
+              setVisibleCount(PAGE_SIZE);
+            }}
+          />
+        </div>
+        <button
+          type="button"
+          aria-label="Filter transactions"
+          onClick={() => setFiltersOpen(true)}
+          className={`relative flex h-10 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-xs font-medium transition-colors cursor-pointer ${
+            sheetFilterCount > 0
+              ? "border-[#1C1C1E] bg-[#1C1C1E] text-white"
+              : "keeper-glass text-[#1C1C1E]"
+          }`}
+        >
+          <SlidersHorizontal className="h-3.5 w-3.5" />
+          <span>Filter</span>
+          {sheetFilterCount > 0 && (
+            <span className="flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#E4CCA0] px-1 text-[10px] font-bold text-[#1C1C1E] tabular-nums">
+              {sheetFilterCount}
+            </span>
+          )}
+        </button>
+        <Menu
+          aria-label="Statement actions"
+          align="end"
+          icon={<MoreHorizontal className="h-4 w-4 text-[#1C1C1E]" />}
+          items={moreMenuItems}
         />
-        <SoftSegmented
-          value={filter}
-          onValueChange={(v) => {
-            const next = v as "all" | "contribution" | "expense";
-            setFilter(next);
-            if (next === "contribution") setCategoryFilter("all");
-            setVisibleCount(PAGE_SIZE);
-          }}
-          items={[
-            { value: "all", label: "All" },
-            { value: "contribution", label: "Pooled" },
-            { value: "expense", label: "Expenses" },
-          ]}
-        />
-
-        {/* Roommate Filter Chips */}
-        {members.length > 0 && (
-          <div
-            data-no-tab-swipe
-            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar -mx-4 px-4 pb-0.5"
-          >
-            <button
-              type="button"
-              onClick={() => {
-                setMemberFilter("all");
-                setVisibleCount(PAGE_SIZE);
-              }}
-              className={`shrink-0 rounded-xl px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                memberFilter === "all"
-                  ? "bg-[#1C1C1E] text-white"
-                  : "border border-stone-900/10 bg-white text-[#52525B] hover:bg-stone-50"
-              }`}
-            >
-              All members
-            </button>
-            {members.map((m) => {
-              const active = memberFilter === m.user_id;
-              const firstName = m.profile.full_name.split(" ")[0];
-              return (
-                <button
-                  key={m.user_id}
-                  type="button"
-                  onClick={() => {
-                    setMemberFilter(active ? "all" : m.user_id);
-                    setVisibleCount(PAGE_SIZE);
-                  }}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                    active
-                      ? "bg-[#1C1C1E] text-white"
-                      : "border border-stone-900/10 bg-white text-[#52525B] hover:bg-stone-50"
-                  }`}
-                >
-                  <span
-                    className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-semibold text-white"
-                    style={{ backgroundColor: m.profile.avatar_color }}
-                  >
-                    {getInitials(m.profile.full_name)}
-                  </span>
-                  <span>{firstName}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Month Filter Chips */}
-        {availableMonths.length > 0 && (
-          <div
-            data-no-tab-swipe
-            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar -mx-4 px-4 pb-0.5"
-          >
-            <button
-              type="button"
-              onClick={() => {
-                setMonthFilter("all");
-                setVisibleCount(PAGE_SIZE);
-              }}
-              className={`shrink-0 rounded-xl px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
-                monthFilter === "all"
-                  ? "bg-[#1C1C1E] text-white"
-                  : "border border-stone-900/10 bg-white text-[#52525B] hover:bg-stone-50"
-              }`}
-            >
-              All months
-            </button>
-            {availableMonths.map((ym) => {
-              const active = monthFilter === ym;
-              return (
-                <button
-                  key={ym}
-                  type="button"
-                  onClick={() => {
-                    setMonthFilter(active ? "all" : ym);
-                    setVisibleCount(PAGE_SIZE);
-                  }}
-                  className={`shrink-0 rounded-xl px-3 py-1 font-mono text-xs font-medium transition-colors cursor-pointer ${
-                    active
-                      ? "bg-[#1C1C1E] text-white"
-                      : "border border-stone-900/10 bg-white text-[#52525B] hover:bg-stone-50"
-                  }`}
-                >
-                  {formatMonthChip(ym)}
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Category Filter Chips (hidden when viewing Pooled contributions only) */}
-        {filter !== "contribution" && (
-          <div
-            data-no-tab-swipe
-            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar -mx-4 px-4 pb-0.5"
-          >
-            <button
-              type="button"
-              onClick={() => {
-                setCategoryFilter("all");
-                setVisibleCount(PAGE_SIZE);
-              }}
-              className={`shrink-0 rounded-xl px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                categoryFilter === "all"
-                  ? "bg-[#1C1C1E] text-white"
-                  : "border border-stone-900/10 bg-white text-[#52525B] hover:bg-stone-50"
-              }`}
-            >
-              All categories
-            </button>
-            {EXPENSE_CATEGORIES.map((cat) => {
-              const active = categoryFilter === cat.id;
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => {
-                    setCategoryFilter(active ? "all" : cat.id);
-                    setVisibleCount(PAGE_SIZE);
-                  }}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                    active
-                      ? "bg-[#1C1C1E] text-white"
-                      : "border border-stone-900/10 bg-white text-[#52525B] hover:bg-stone-50"
-                  }`}
-                >
-                  <CategoryIcon category={cat.id} className="h-3.5 w-3.5" />
-                  <span>{cat.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
       </div>
 
-      {/* Quiet Warm-Stone Summary Strip */}
-      <div className="grid grid-cols-2 divide-x divide-stone-900/[0.06] rounded-2xl border border-stone-900/[0.08] bg-white p-4">
-        <div className="pr-3">
-          <div className="flex items-center gap-1.5 text-xs text-[#52525B]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#C6A87C]" />
-            <span>Filtered pooled</span>
-          </div>
-          <div className="mt-1 text-base font-semibold text-[#1C1C1E] tabular-nums">
-            {formatTZS(totals.pooled)}
-          </div>
-        </div>
-        <div className="pl-3">
-          <div className="flex items-center gap-1.5 text-xs text-[#52525B]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#1C1C1E]" />
-            <span>Filtered spent</span>
-          </div>
-          <div className="mt-1 text-base font-semibold text-[#1C1C1E] tabular-nums">
-            {formatTZS(totals.spent)}
-          </div>
-        </div>
-      </div>
+      {/* Type Segmented Control */}
+      <SoftSegmented
+        value={filter}
+        onValueChange={(v) => {
+          const next = v as "all" | "contribution" | "expense";
+          setFilter(next);
+          if (next === "contribution") setCategoryFilter("all");
+          setVisibleCount(PAGE_SIZE);
+        }}
+        items={[
+          { value: "all", label: "All" },
+          { value: "contribution", label: "Pooled" },
+          { value: "expense", label: "Expenses" },
+        ]}
+      />
 
-      <div className="flex items-center justify-between gap-2">
-        {hasActiveFilters ? (
+      {/* Active Filter Chips — shown ONLY when filters are applied */}
+      {sheetFilterCount > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {activeMemberName && (
+            <button
+              type="button"
+              onClick={() => setMemberFilter("all")}
+              className="inline-flex items-center gap-1 rounded-full bg-[#1C1C1E] px-2.5 py-1 text-[11px] font-medium text-white cursor-pointer"
+            >
+              <span>{activeMemberName}</span>
+              <X className="h-3 w-3 text-stone-300" />
+            </button>
+          )}
+          {monthFilter !== "all" && (
+            <button
+              type="button"
+              onClick={() => setMonthFilter("all")}
+              className="inline-flex items-center gap-1 rounded-full bg-[#1C1C1E] px-2.5 py-1 text-[11px] font-medium text-white cursor-pointer"
+            >
+              <span>{formatMonthChip(monthFilter)}</span>
+              <X className="h-3 w-3 text-stone-300" />
+            </button>
+          )}
+          {categoryFilter !== "all" && (
+            <button
+              type="button"
+              onClick={() => setCategoryFilter("all")}
+              className="inline-flex items-center gap-1 rounded-full bg-[#1C1C1E] px-2.5 py-1 text-[11px] font-medium text-white cursor-pointer"
+            >
+              <span>{getCategoryMeta(categoryFilter).label}</span>
+              <X className="h-3 w-3 text-stone-300" />
+            </button>
+          )}
           <button
             type="button"
             onClick={resetFilters}
-            className="inline-flex items-center gap-1 text-xs font-medium text-[#52525B] hover:text-[#1C1C1E] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#8F703F] hover:text-[#1C1C1E] cursor-pointer"
           >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Clear filters
+            <RotateCcw className="h-3 w-3" />
+            Clear all
           </button>
-        ) : (
-          <span className="font-mono text-[11px] text-[#8E8E93]">
-            {paginated.length} of {filtered.length} entries
-          </span>
-        )}
+        </div>
+      )}
 
-        <div className="flex items-center gap-1.5">
-          <SoftButton
-            onClick={onOpenVerifyPdf}
-            icon={<ShieldCheck className="h-3.5 w-3.5 text-[#8F703F]" />}
-            className="!h-9 !px-3 text-xs font-medium"
-          >
-            Verify
-          </SoftButton>
-          <SoftButton
-            variant="filled"
-            onClick={() => void handleExportPdf()}
-            disabled={filtered.length === 0 || exportingPdf}
-            icon={<FileText className="h-3.5 w-3.5" />}
-            className="!h-9 !px-3 text-xs font-medium"
-          >
-            {exportingPdf ? "Creating PDF..." : `Export PDF (${filtered.length})`}
-          </SoftButton>
+      {/* Quiet Single-Line Totals Strip */}
+      <div className="flex items-center justify-between gap-2 rounded-2xl border border-stone-900/[0.08] bg-white px-4 py-3 text-xs">
+        <div className="flex items-center gap-1.5 tabular-nums">
+          <span className="h-1.5 w-1.5 rounded-full bg-[#C6A87C]" />
+          <span className="text-[#8E8E93]">In</span>
+          <span className="font-semibold text-[#1C1C1E]">{formatTZS(totals.pooled)}</span>
+        </div>
+        <div className="h-3.5 w-px bg-stone-900/10" />
+        <div className="flex items-center gap-1.5 tabular-nums">
+          <span className="h-1.5 w-1.5 rounded-full bg-[#1C1C1E]" />
+          <span className="text-[#8E8E93]">Out</span>
+          <span className="font-semibold text-[#1C1C1E]">{formatTZS(totals.spent)}</span>
         </div>
       </div>
 
+      {/* Date-Grouped Transaction Timeline */}
       <TransactionList
-        title={`Household ledger (${filtered.length})`}
+        title={`Entries (${filtered.length})`}
         transactions={paginated}
         currentUserId={currentUserId}
         newTransactionIds={newTransactionIds}
@@ -425,6 +368,171 @@ export function LedgerView({
         >
           Load more ({remainingCount} remaining)
         </SoftButton>
+      )}
+
+      {/* Clean Liquid Glass Filter Sheet */}
+      {filtersOpen && (
+        <Modal
+          open
+          onOpenChange={setFiltersOpen}
+          title="Filter activity"
+        >
+          <div className="space-y-4">
+            {members.length > 0 && (
+              <div>
+                <div className="mb-2 text-xs font-medium text-[#52525B]">Member</div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMemberFilter("all");
+                      setVisibleCount(PAGE_SIZE);
+                    }}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                      memberFilter === "all"
+                        ? "bg-[#1C1C1E] text-white"
+                        : "border border-stone-900/10 bg-[#F6F5F2] text-[#52525B]"
+                    }`}
+                  >
+                    Everyone
+                  </button>
+                  {members.map((m) => {
+                    const active = memberFilter === m.user_id;
+                    return (
+                      <button
+                        key={m.user_id}
+                        type="button"
+                        onClick={() => {
+                          setMemberFilter(active ? "all" : m.user_id);
+                          setVisibleCount(PAGE_SIZE);
+                        }}
+                        className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer ${
+                          active
+                            ? "bg-[#1C1C1E] text-white"
+                            : "border border-stone-900/10 bg-[#F6F5F2] text-[#52525B]"
+                        }`}
+                      >
+                        <span
+                          className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-semibold text-white"
+                          style={{ backgroundColor: m.profile.avatar_color }}
+                        >
+                          {getInitials(m.profile.full_name)}
+                        </span>
+                        <span>{m.profile.full_name.split(" ")[0]}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {availableMonths.length > 0 && (
+              <div>
+                <div className="mb-2 text-xs font-medium text-[#52525B]">Month</div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMonthFilter("all");
+                      setVisibleCount(PAGE_SIZE);
+                    }}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                      monthFilter === "all"
+                        ? "bg-[#1C1C1E] text-white"
+                        : "border border-stone-900/10 bg-[#F6F5F2] text-[#52525B]"
+                    }`}
+                  >
+                    All months
+                  </button>
+                  {availableMonths.map((ym) => {
+                    const active = monthFilter === ym;
+                    return (
+                      <button
+                        key={ym}
+                        type="button"
+                        onClick={() => {
+                          setMonthFilter(active ? "all" : ym);
+                          setVisibleCount(PAGE_SIZE);
+                        }}
+                        className={`rounded-xl px-3 py-1.5 font-mono text-xs font-medium cursor-pointer ${
+                          active
+                            ? "bg-[#1C1C1E] text-white"
+                            : "border border-stone-900/10 bg-[#F6F5F2] text-[#52525B]"
+                        }`}
+                      >
+                        {formatMonthChip(ym)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {filter !== "contribution" && (
+              <div>
+                <div className="mb-2 text-xs font-medium text-[#52525B]">Category</div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCategoryFilter("all");
+                      setVisibleCount(PAGE_SIZE);
+                    }}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                      categoryFilter === "all"
+                        ? "bg-[#1C1C1E] text-white"
+                        : "border border-stone-900/10 bg-[#F6F5F2] text-[#52525B]"
+                    }`}
+                  >
+                    All categories
+                  </button>
+                  {EXPENSE_CATEGORIES.map((cat) => {
+                    const active = categoryFilter === cat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => {
+                          setCategoryFilter(active ? "all" : cat.id);
+                          setVisibleCount(PAGE_SIZE);
+                        }}
+                        className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                          active
+                            ? "bg-[#1C1C1E] text-white"
+                            : "border border-stone-900/10 bg-[#F6F5F2] text-[#52525B]"
+                        }`}
+                      >
+                        <CategoryIcon category={cat.id} className="h-3.5 w-3.5" />
+                        <span>{cat.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2.5 pt-2">
+              <SoftButton
+                onClick={() => {
+                  setMemberFilter("all");
+                  setMonthFilter("all");
+                  setCategoryFilter("all");
+                  setVisibleCount(PAGE_SIZE);
+                }}
+                className="w-full"
+              >
+                Reset
+              </SoftButton>
+              <SoftButton
+                variant="filled"
+                onClick={() => setFiltersOpen(false)}
+                className="w-full"
+              >
+                Show {filtered.length}
+              </SoftButton>
+            </div>
+          </div>
+        </Modal>
       )}
     </div>
   );

@@ -1,1 +1,6 @@
-- Notifications now clear automatically from your phone shade as soon as you open Keeper.
+- Major Keeper 2.0 UI redesign preserving your warm-stone, obsidian, brass, and Liquid Glass look.
+- New Obsidian & Brass Home Hero card with Cash on Hand, embedded weekly budget pace bar, and roommate weekly share status dots.
+- Spacious 4-tab floating Liquid Glass dock (Home, Activity, Plan, House) with Account moved to your top-right Profile Avatar and pull-to-refresh syncing.
+- Cleaner Activity ledger with date-grouped timelines, a compact Filter sheet, and a faster 3-second Quick-Add entry modal.
+- Reorganized House screen putting Settle Up first, sheet-based loan requests, unified Roommates & Totals, and an Apple Wallet-style House Key Pass.
+- Added Light, Dark (Matte Obsidian & Brass), and System appearance modes in Account settings.

@@ -5,7 +5,9 @@ import { App } from "./App";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { notifyOtaAppReady } from "./lib/appUpdater";
 import { applyFontScale } from "./lib/fontScale";
+import { applyTheme } from "./lib/theme";
 
+applyTheme();
 applyFontScale();
 notifyOtaAppReady();
 

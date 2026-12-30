@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Button, Dialog, Glass, Input, Menu, type MenuEntry } from "glisse";
+import { Button, Dialog, Glass, Input, Menu, Modal, type MenuEntry } from "glisse";
 import {
   AlertTriangle,
   Bell,
@@ -8,9 +8,11 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
   Plus,
   Share2,
   ShoppingBasket,
+  SlidersHorizontal,
   Trash2,
   X,
 } from "lucide-react";
@@ -170,10 +172,12 @@ export function BudgetView({
   const weekStartLabel = JS_DAY_FULL[activeWeekStartDay];
 
   // Pool budget form
+  const [editBudgetOpen, setEditBudgetOpen] = useState(false);
   const [weeklyTarget, setWeeklyTarget] = useState(String(household.weekly_budget_target));
   const [memberShare, setMemberShare] = useState(String(household.member_weekly_share));
   const [saving, setSaving] = useState(false);
   const [savedToast, setSavedToast] = useState(false);
+  const [showNeedDetails, setShowNeedDetails] = useState(false);
   const [copiedSummary, setCopiedSummary] = useState(false);
   const [remindingUserId, setRemindingUserId] = useState<string | null>(null);
   const [remindedStatus, setRemindedStatus] = useState<{
@@ -1488,76 +1492,107 @@ export function BudgetView({
             </div>
           </section>
 
-          {/* Edit Shared Weekly Budget */}
-          <section className="rounded-2xl border border-stone-900/[0.08] bg-white p-4">
-            <h2 className="text-base font-semibold text-[#1C1C1E]">Update weekly budget</h2>
-            <p className="text-xs text-[#52525B] mt-0.5 mb-3">
-              Changes sync across everyone in {household.name}
-            </p>
-
-            <form onSubmit={(e) => void handleSave(e)} className="space-y-3">
-              <div>
-                <label className="block text-xs font-medium text-[#52525B] mb-1">
-                  Total weekly budget (TZS)
-                </label>
-                <SoftInput
-                  type="number"
-                  min="0"
-                  step="1"
-                  value={weeklyTarget}
-                  onValueChange={setWeeklyTarget}
-                  icon={<span className="font-mono text-xs font-medium text-[#8E8E93]">TZS</span>}
-                />
+          {/* Budget & Week Cycle Settings Row (Opens Focused Liquid Glass Sheet) */}
+          <section className="rounded-2xl border border-stone-900/[0.08] bg-white overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setEditBudgetOpen(true)}
+              className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left hover:bg-[#F6F5F2]/70 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#F6F5F2] text-[#8F703F]">
+                  <SlidersHorizontal className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-sm font-medium text-[#1C1C1E]">Budget &amp; week cycle</div>
+                  <div className="text-xs text-[#8E8E93] truncate tabular-nums">
+                    {formatTZS(household.weekly_budget_target)}/wk · {formatTZS(household.member_weekly_share)}/member · Starts {weekStartLabel}
+                  </div>
+                </div>
               </div>
+              <ChevronRight className="h-4 w-4 shrink-0 text-[#8E8E93]" />
+            </button>
+          </section>
 
-              <div>
-                <label className="block text-xs font-medium text-[#52525B] mb-1">
-                  Expected share per member (TZS)
-                </label>
-                <SoftInput
-                  type="number"
-                  min="0"
-                  step="1"
-                  value={memberShare}
-                  onValueChange={setMemberShare}
-                  icon={<span className="font-mono text-xs font-medium text-[#8E8E93]">TZS</span>}
-                />
-              </div>
+          {editBudgetOpen && (
+            <Modal
+              open
+              onOpenChange={setEditBudgetOpen}
+              title="Budget & week cycle"
+            >
+              <form
+                onSubmit={(e) => {
+                  void handleSave(e).then(() => setEditBudgetOpen(false));
+                }}
+                className="space-y-3.5"
+              >
+                <p className="text-xs text-[#52525B]">
+                  Changes sync across everyone in {household.name}
+                </p>
 
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-[#52525B]">
-                  7-day week starts on
-                </label>
-                <div className="flex w-full min-w-0 items-center gap-1.5">
-                  <Glass className="min-w-0 w-2/5 flex-none truncate rounded-xl px-3 py-1.5 text-xs font-medium text-[#1C1C1E]">
-                    {weekStartLabel}
-                  </Glass>
-                  <Menu
-                    aria-label="Choose a week start day"
-                    align="end"
-                    icon={<ChevronDown className="h-4 w-4 text-[#1C1C1E]" />}
-                    items={weekStartMenuItems}
+                <div>
+                  <label className="block text-xs font-medium text-[#52525B] mb-1">
+                    Total weekly budget (TZS)
+                  </label>
+                  <SoftInput
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={weeklyTarget}
+                    onValueChange={setWeeklyTarget}
+                    icon={<span className="font-mono text-xs font-medium text-[#8E8E93]">TZS</span>}
                   />
                 </div>
-              </div>
 
-              <SoftButton
-                type="submit"
-                variant="filled"
-                disabled={saving}
-                className="w-full !h-10 text-xs font-medium"
-              >
-                {saving ? "Saving..." : "Save budget"}
-              </SoftButton>
-
-              {savedToast && (
-                <div className="flex items-center justify-center gap-1.5 text-xs font-medium text-emerald-700">
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  Weekly budget updated
+                <div>
+                  <label className="block text-xs font-medium text-[#52525B] mb-1">
+                    Expected share per member (TZS)
+                  </label>
+                  <SoftInput
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={memberShare}
+                    onValueChange={setMemberShare}
+                    icon={<span className="font-mono text-xs font-medium text-[#8E8E93]">TZS</span>}
+                  />
                 </div>
-              )}
-            </form>
-          </section>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-[#52525B]">
+                    7-day week starts on
+                  </label>
+                  <div className="flex w-full min-w-0 items-center gap-1.5">
+                    <Glass className="min-w-0 flex-1 truncate rounded-xl px-3 py-1.5 text-xs font-medium text-[#1C1C1E]">
+                      {weekStartLabel}
+                    </Glass>
+                    <Menu
+                      aria-label="Choose a week start day"
+                      align="end"
+                      icon={<ChevronDown className="h-4 w-4 text-[#1C1C1E]" />}
+                      items={weekStartMenuItems}
+                    />
+                  </div>
+                </div>
+
+                <SoftButton
+                  type="submit"
+                  variant="filled"
+                  disabled={saving}
+                  className="w-full !h-10 text-xs font-medium"
+                >
+                  {saving ? "Saving..." : "Save budget"}
+                </SoftButton>
+
+                {savedToast && (
+                  <div className="flex items-center justify-center gap-1.5 text-xs font-medium text-emerald-700">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Weekly budget updated
+                  </div>
+                )}
+              </form>
+            </Modal>
+          )}
         </>
       )}
 
@@ -2410,13 +2445,13 @@ export function BudgetView({
             </p>
           </div>
 
-          {/* Quick Add Need Form */}
+          {/* Apple Reminders-Style Single-Line Quick Add Need Bar */}
           <form onSubmit={(e) => void handleAddNeed(e)} className="space-y-2.5">
             <div className="flex items-center gap-2">
               <SoftInput
                 type="text"
                 maxLength={120}
-                placeholder="Cooking gas, Rice, Dish soap"
+                placeholder="Add something the house needs…"
                 value={needTitle}
                 onValueChange={setNeedTitle}
                 className="flex-1"
@@ -2425,52 +2460,73 @@ export function BudgetView({
               <SoftButton
                 type="submit"
                 variant="filled"
-                disabled={addingNeed}
+                disabled={addingNeed || !needTitle.trim()}
                 className="shrink-0 !h-10 text-xs font-medium"
               >
                 Add
               </SoftButton>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <SoftInput
-                type="number"
-                min="1"
-                step="1"
-                placeholder="Est. price (TZS)"
-                value={needEstimate}
-                onValueChange={setNeedEstimate}
-              />
-              <SoftInput
-                type="text"
-                maxLength={40}
-                placeholder="Qty (e.g. 5 kg, 2 pcs)"
-                value={needQty}
-                onValueChange={setNeedQty}
-              />
+
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setShowNeedDetails((v) => !v)}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-[#8F703F] hover:text-[#1C1C1E] transition-colors cursor-pointer"
+              >
+                <Plus className={`h-3 w-3 transition-transform ${showNeedDetails ? "rotate-45" : ""}`} />
+                <span>{showNeedDetails ? "Hide details" : "Add price, qty or category"}</span>
+              </button>
+              {!showNeedDetails && (needEstimate || needQty) && (
+                <span className="text-[11px] text-[#8E8E93] tabular-nums">
+                  {[needQty, needEstimate ? `TZS ${needEstimate}` : ""].filter(Boolean).join(" · ")}
+                </span>
+              )}
             </div>
-            <div
-              data-no-tab-swipe
-              className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
-            >
-              {EXPENSE_CATEGORIES.map((cat) => {
-                const active = needCategory === cat.id;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => setNeedCategory(cat.id)}
-                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
-                      active
-                        ? "bg-[#1C1C1E] text-white"
-                        : "border border-stone-900/10 bg-[#F6F5F2] text-[#52525B]"
-                    }`}
-                  >
-                    <CategoryIcon category={cat.id} className="h-3.5 w-3.5" />
-                    <span>{cat.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+
+            {showNeedDetails && (
+              <div className="space-y-2 rounded-xl bg-[#F6F5F2] p-3">
+                <div className="grid grid-cols-2 gap-2">
+                  <SoftInput
+                    type="number"
+                    min="1"
+                    step="1"
+                    placeholder="Est. price (TZS)"
+                    value={needEstimate}
+                    onValueChange={setNeedEstimate}
+                  />
+                  <SoftInput
+                    type="text"
+                    maxLength={40}
+                    placeholder="Qty (e.g. 5 kg, 2 pcs)"
+                    value={needQty}
+                    onValueChange={setNeedQty}
+                  />
+                </div>
+                <div
+                  data-no-tab-swipe
+                  className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+                >
+                  {EXPENSE_CATEGORIES.map((cat) => {
+                    const active = needCategory === cat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setNeedCategory(cat.id)}
+                        className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                          active
+                            ? "bg-[#1C1C1E] text-white"
+                            : "border border-stone-900/10 bg-white text-[#52525B]"
+                        }`}
+                      >
+                        <CategoryIcon category={cat.id} className="h-3.5 w-3.5" />
+                        <span>{cat.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </form>
 
           {/* Shopping-list Estimate Summary */}

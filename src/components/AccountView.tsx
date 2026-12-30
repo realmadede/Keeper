@@ -16,11 +16,14 @@ import {
   KeyRound,
   Lock,
   LogOut,
+  Monitor,
+  Moon,
   Pencil,
   RefreshCw,
   Shield,
   ShieldAlert,
   Smartphone,
+  Sun,
   Trash2,
   Type,
   User,
@@ -53,9 +56,14 @@ import {
 } from "../lib/pushNotifications";
 import type { UpdateReleaseInfo } from "../lib/appUpdater";
 import { clearHouseholdSnapshot } from "../lib/offlineQueue";
+import {
+  getThemePreference,
+  setThemePreference,
+  type ThemePreference,
+} from "../lib/theme";
 import type { Profile, RecurringBill } from "../types";
 import { LegalModal, type LegalDocType } from "./LegalModal";
-import { SoftButton, SoftInput } from "./LightControls";
+import { SoftButton, SoftInput, SoftSegmented } from "./LightControls";
 import { MaskedSecretInput } from "./MaskedSecretInput";
 import {
   getPinLockDelaySeconds,
@@ -205,6 +213,9 @@ export function AccountView({
   const [restoringBackup, setRestoringBackup] = useState(false);
   const [restoreMsg, setRestoreMsg] = useState<string | null>(null);
   const [restoreError, setRestoreError] = useState<string | null>(null);
+
+  // Appearance (Light / Dark / System)
+  const [themePref, setThemePref] = useState<ThemePreference>(() => getThemePreference());
 
   // Display text size engine (live preview before apply)
   const [textSizeOpen, setTextSizeOpen] = useState(false);
@@ -744,6 +755,45 @@ export function AccountView({
         </div>
 
         <div className="divide-y divide-stone-900/[0.06] border-t border-stone-900/[0.06]">
+          {/* Row 0: Appearance (Light / Dark / System) */}
+          <div className="px-4 py-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#F6F5F2] text-[#8F703F]">
+                  {themePref === "dark" ? (
+                    <Moon className="h-4 w-4" />
+                  ) : themePref === "light" ? (
+                    <Sun className="h-4 w-4" />
+                  ) : (
+                    <Monitor className="h-4 w-4" />
+                  )}
+                </span>
+                <div className="min-w-0">
+                  <div className="text-sm font-medium text-[#1C1C1E]">Appearance</div>
+                  <div className="text-xs text-[#52525B]">
+                    Light, dark, or match your phone
+                  </div>
+                </div>
+              </div>
+              <span className="shrink-0 rounded-lg bg-[#F6F5F2] px-2.5 py-1 text-xs font-medium capitalize text-[#1C1C1E]">
+                {themePref}
+              </span>
+            </div>
+            <SoftSegmented
+              value={themePref}
+              onValueChange={(v) => {
+                const next = v as ThemePreference;
+                setThemePref(next);
+                setThemePreference(next);
+              }}
+              items={[
+                { value: "light", label: "Light" },
+                { value: "dark", label: "Dark" },
+                { value: "system", label: "System" },
+              ]}
+            />
+          </div>
+
           {/* Row 1: Text Size (compact when closed, live preview when expanded) */}
           {(() => {
             const appliedOpt = getFontScaleOption(appliedFontScale);

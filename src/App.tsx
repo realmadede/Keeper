@@ -10,11 +10,12 @@ import {
   ChevronLeft,
   Copy,
   Plus,
-  RotateCw,
+  QrCode,
+  ShoppingBasket,
   WifiOff,
   X,
 } from "lucide-react";
-import { Glass, Menu, Toolbar, type MenuEntry } from "glisse";
+import { Glass, Menu, type MenuEntry } from "glisse";
 import { App as CapApp } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
 import { Capacitor } from "@capacitor/core";
@@ -23,13 +24,11 @@ import type { TransactionPrefill } from "./components/AddTransactionModal";
 import { AndroidOnboarding } from "./components/AndroidOnboarding";
 import { AuthScreen } from "./components/AuthScreen";
 import { BottomDock } from "./components/BottomDock";
-import { CategoryBreakdown } from "./components/CategoryBreakdown";
+import { HomeHeroCard } from "./components/HomeHeroCard";
+import { HomeInsightsCard } from "./components/HomeInsightsCard";
 import { HouseholdOnboarding } from "./components/HouseholdOnboarding";
-import { KeeperLogo } from "./components/KeeperLogo";
-import { KpiCards } from "./components/KpiCards";
 import { SoftButton } from "./components/LightControls";
 import { LoadingSkeleton } from "./components/LoadingSkeleton";
-import { MonthlyRecapCard } from "./components/MonthlyRecapCard";
 import {
   getPinLockDelaySeconds,
   getStoredPinHash,
@@ -38,7 +37,6 @@ import {
 } from "./components/PinLockScreen";
 import { TransactionList } from "./components/TransactionList";
 import { UpdateAvailableScreen } from "./components/UpdateAvailableScreen";
-import { WeeklyBarChart } from "./components/WeeklyBarChart";
 import { WelcomeVersionModal } from "./components/WelcomeVersionModal";
 
 // Lazy-load non-home tabs and modals so Home renders instantly with zero chart skeletons
@@ -94,7 +92,7 @@ import {
   createEncryptedKeeperBackup,
   exportKeeperBackupFile,
 } from "./lib/backup";
-import { formatTZS, toISODate } from "./lib/format";
+import { formatTZS, getInitials, toISODate } from "./lib/format";
 import {
   buildHouseholdInbox,
   getInboxLastReadAt,
@@ -133,9 +131,10 @@ import {
 } from "./lib/overspendPlan";
 import { sanitizeInviteCode } from "./lib/security";
 import { supabase } from "./lib/supabase";
+import { applyTheme, subscribeThemeChanges, type ResolvedTheme } from "./lib/theme";
 import type { ActiveTab, BudgetSubTab, PeriodKey, Transaction, TransactionType } from "./types";
 
-const TAB_ORDER: ActiveTab[] = ["overview", "ledger", "budget", "household", "account"];
+const TAB_ORDER: ActiveTab[] = ["overview", "ledger", "budget", "household"];
 const PENDING_JOIN_KEY = "keeper_pending_join_code";
 const PENDING_VERIFY_KEY = "keeper_pending_verify_code";
 const LAST_SEEN_PREFIX = "keeper_last_seen_v1:";
@@ -159,11 +158,11 @@ function markOnboardingComplete(): void {
 }
 
 const TAB_TITLES: Record<ActiveTab, string> = {
-  overview: "Household overview",
-  ledger: "Household ledger",
-  budget: "Budget & house",
-  household: "My household",
-  account: "Account & support",
+  overview: "Home",
+  ledger: "Activity",
+  budget: "Plan",
+  household: "House",
+  account: "Account",
 };
 
 function readInitialJoinCode(): string | null {
@@ -209,8 +208,11 @@ function readInitialVerifyCode(): string | null {
 export function App() {
   const store = useKeeperStore();
   const [activeTab, setActiveTab] = useState<ActiveTab>("overview");
+  const [previousTab, setPreviousTab] = useState<ActiveTab>("overview");
   const [budgetSubTab, setBudgetSubTab] = useState<BudgetSubTab>("pool");
   const [periodKey, setPeriodKey] = useState<PeriodKey>("this_week");
+  const [houseKeyPassOpen, setHouseKeyPassOpen] = useState(false);
+  const [isScrolled, setIsScrolled] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [modalInitialType, setModalInitialType] = useState<TransactionType>("expense");
   const [prefillDraft, setPrefillDraft] = useState<TransactionPrefill | null>(null);
@@ -530,11 +532,28 @@ export function App() {
     [showToast, store],
   );
 
-  // Native Android status bar & hardware Back button handling
+  // Sync theme (including live System changes) & native Android status bar colors
+  useEffect(() => {
+    const syncNativeStatusBar = (resolved: ResolvedTheme) => {
+      if (!Capacitor.isNativePlatform()) return;
+      void StatusBar.setStyle({
+        style: resolved === "dark" ? Style.Dark : Style.Light,
+      }).catch(() => {});
+      void StatusBar.setBackgroundColor({
+        color: resolved === "dark" ? "#121214" : "#F6F5F2",
+      }).catch(() => {});
+    };
+
+    const initial = applyTheme();
+    syncNativeStatusBar(initial);
+    return subscribeThemeChanges((resolved) => {
+      syncNativeStatusBar(resolved);
+    });
+  }, []);
+
+  // Native Android hardware Back button handling
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
-    void StatusBar.setStyle({ style: Style.Light }).catch(() => {});
-    void StatusBar.setBackgroundColor({ color: "#F6F5F2" }).catch(() => {});
 
     const listener = CapApp.addListener("backButton", () => {
       if (modalOpen) {
@@ -912,7 +931,11 @@ export function App() {
   }, [store.bills, store.household, store.isDemoMode]);
 
   const handleSelectTab = (tab: ActiveTab) => {
+    if (tab === "account" && activeTab !== "account") {
+      setPreviousTab(activeTab);
+    }
     setActiveTab(tab);
+    setIsScrolled(false);
     scrollRef.current?.scrollTo({ top: 0, behavior: "auto" });
   };
 
@@ -1059,11 +1082,25 @@ export function App() {
   const handleTouchEnd = (e: TouchEvent<HTMLDivElement>) => {
     const start = touchStart.current;
     touchStart.current = null;
-    if (!start || start.blocked) return;
+    if (!start) return;
 
     const t = e.changedTouches[0];
     const dx = t.clientX - start.x;
     const dy = t.clientY - start.y;
+
+    // Pull-to-refresh when at top of scroll view
+    if (
+      !store.isDemoMode &&
+      !store.refreshing &&
+      (scrollRef.current?.scrollTop ?? 0) <= 2 &&
+      dy > 68 &&
+      Math.abs(dy) > Math.abs(dx) * 1.6
+    ) {
+      void handleManualSync();
+      return;
+    }
+
+    if (start.blocked || activeIndex < 0) return;
     if (Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
 
     if (dx < 0 && activeIndex < TAB_ORDER.length - 1) {
@@ -1206,81 +1243,128 @@ export function App() {
   ];
 
   const isBrandNewHouse = store.transactions.length === 0;
+  const showPeriodSwitcher =
+    activeTab === "overview" || (activeTab === "budget" && budgetSubTab === "pool");
+
+  const activeHeroBoost =
+    periodWindow.kind === "week"
+      ? getBoostForWeek(store.household.weekly_boosts, periodWindow.startISO)
+      : null;
+  const activeHeroEval =
+    periodWindow.kind === "week"
+      ? evaluateOverspendPlan(
+          store.household.overspend_plan,
+          periodWindow.startISO,
+          Math.max(1, store.members.length),
+        )
+      : null;
+  const heroBaseTarget =
+    periodWindow.kind === "month"
+      ? store.household.weekly_budget_target * 4
+      : store.household.weekly_budget_target + (activeHeroBoost?.extraTotal ?? 0);
+  const effectiveHeroTarget = Math.max(
+    0,
+    heroBaseTarget - (activeHeroEval?.status === "active" ? activeHeroEval.budgetDeduction : 0),
+  );
 
   return (
     <div className="h-dvh overflow-hidden flex flex-col">
       <div className="mx-auto flex h-full w-full max-w-[440px] flex-col">
-        {/* Anchored Phone Top Bar with iOS notch safe-area support */}
-        <header className="shrink-0 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3 flex items-center justify-between gap-2">
+        {/* Calm Context-Aware Top Bar with Scroll-Collapsing Editorial Title */}
+        <header
+          className={`shrink-0 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-2.5 flex items-center justify-between gap-2 transition-[background-color,border-color] duration-150 ${
+            isScrolled
+              ? "border-b border-stone-900/[0.06] bg-[#F6F5F2]/90 backdrop-blur-md"
+              : "border-b border-transparent"
+          }`}
+        >
           <div className="flex items-center gap-2.5 min-w-0">
-            {activeTab === "overview" ? (
-              <KeeperLogo size={36} className="shrink-0 drop-shadow-xs" />
-            ) : (
+            {activeTab === "account" && (
               <button
                 type="button"
-                aria-label="Back to overview"
-                onClick={() => handleSelectTab("overview")}
-                className="keeper-glass flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[#1C1C1E] active:scale-95 transition-transform cursor-pointer"
+                aria-label="Back"
+                onClick={() => handleSelectTab(previousTab)}
+                className="keeper-glass flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#1C1C1E] active:scale-95 transition-transform cursor-pointer"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
             )}
             <div className="min-w-0">
-              <h1 className="truncate text-base font-semibold tracking-tight text-[#1C1C1E] leading-tight">
+              {!isScrolled && activeTab !== "account" && (
+                <p className="truncate text-[11px] font-medium text-[#8E8E93]">
+                  {store.household.name}
+                  {showPeriodSwitcher ? ` · ${periodWindow.monthLabel}` : ""}
+                </p>
+              )}
+              <h1
+                className={`truncate font-bold tracking-tight text-[#1C1C1E] transition-[font-size] duration-150 ${
+                  isScrolled || activeTab === "account" ? "text-lg leading-tight" : "text-2xl leading-tight"
+                }`}
+              >
                 {TAB_TITLES[activeTab]}
               </h1>
-              <p className="truncate text-xs text-[#52525B]">
-                {store.household.name} · {periodWindow.monthLabel}
-              </p>
             </div>
           </div>
 
-          {/* Notifications Inbox + Manual Sync + Weekly/Monthly Period Switcher (Lightweight Frosted Glass) */}
-          <Toolbar
-            className="shrink-0"
-            items={[
-              [
-                {
-                  label: inbox.unreadCount > 0 ? `Notifications (${inbox.unreadCount} unread)` : "Notifications",
-                  icon: (
-                    <span className="relative flex">
-                      <Bell className="h-3.5 w-3.5" />
-                      {inbox.unreadCount > 0 && (
-                        <span className="pointer-events-none absolute -top-2 -right-2 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#1C1C1E] px-1 text-[10px] font-semibold text-white tabular-nums">
-                          {inbox.unreadCount > 9 ? "9+" : inbox.unreadCount}
-                        </span>
-                      )}
-                    </span>
-                  ),
-                  onSelect: () => setInboxOpen(true),
-                },
-                ...(!store.isDemoMode
-                  ? [
-                      {
-                        label: "Sync household now",
-                        icon: (
-                          <RotateCw
-                            className={`h-3.5 w-3.5 ${store.refreshing ? "animate-spin" : ""}`}
-                          />
-                        ),
-                        disabled: store.refreshing,
-                        onSelect: () => void handleManualSync(),
-                      },
-                    ]
-                  : []),
-              ],
-              <Glass className="max-w-[96px] truncate rounded-xl px-2.5 py-1 text-xs font-medium text-[#1C1C1E]">
-                {periodWindow.label}
-              </Glass>,
-              <Menu
-                aria-label="Select period"
-                align="end"
-                icon={<Calendar className="h-4 w-4 text-[#1C1C1E]" />}
-                items={periodMenuItems}
-              />,
-            ]}
-          />
+          {activeTab !== "account" && (
+            <div className="flex shrink-0 items-center gap-1.5">
+              {showPeriodSwitcher && (
+                <Menu
+                  aria-label="Select period"
+                  align="end"
+                  icon={<Calendar className="h-4 w-4 text-[#1C1C1E]" />}
+                  items={periodMenuItems}
+                />
+              )}
+
+              {activeTab === "household" && (
+                <button
+                  type="button"
+                  aria-label="Open house key pass"
+                  onClick={() => setHouseKeyPassOpen(true)}
+                  className="keeper-glass flex h-9 w-9 items-center justify-center rounded-full text-[#1C1C1E] active:scale-95 transition-transform cursor-pointer"
+                >
+                  <QrCode className="h-4 w-4" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                aria-label={
+                  inbox.unreadCount > 0
+                    ? `Notifications (${inbox.unreadCount} unread)`
+                    : "Notifications"
+                }
+                onClick={() => setInboxOpen(true)}
+                className="keeper-glass relative flex h-9 w-9 items-center justify-center rounded-full text-[#1C1C1E] active:scale-95 transition-transform cursor-pointer"
+              >
+                <Bell className="h-4 w-4" />
+                {inbox.unreadCount > 0 && (
+                  <span className="pointer-events-none absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[#C6A87C] ring-2 ring-white" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                aria-label="Open account & settings"
+                onClick={() => handleSelectTab("account")}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white ring-2 ring-white/80 shadow-xs active:scale-95 transition-transform cursor-pointer"
+                style={{ backgroundColor: store.profile.avatar_color }}
+              >
+                {getInitials(store.profile.full_name)}
+              </button>
+            </div>
+          )}
         </header>
+
+        {store.refreshing && (
+          <div className="mx-auto mb-1.5 shrink-0">
+            <span className="keeper-glass inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium text-[#52525B]">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#C6A87C]" />
+              Syncing house…
+            </span>
+          </div>
+        )}
 
         {readyOtaUpdate && (
           <Glass className="mx-4 mb-2 shrink-0 flex items-center justify-between gap-2 rounded-2xl px-3.5 py-2 text-xs font-medium text-[#1C1C1E]">
@@ -1319,7 +1403,7 @@ export function App() {
         {isOffline && (
           <Glass className="mx-4 mb-2 shrink-0 flex items-center gap-2 rounded-2xl px-3.5 py-2 text-xs font-medium text-[#8F703F]">
             <WifiOff className="h-3.5 w-3.5 shrink-0" />
-            <span>Offline — new entries are saved locally and sync when back online</span>
+            <span>Offline — entries save locally and sync automatically</span>
           </Glass>
         )}
 
@@ -1363,10 +1447,11 @@ export function App() {
           </div>
         )}
 
-        {/* Active Screen Container (renders only the active tab for fast, low-memory mobile scrolling) */}
+        {/* Active Screen Container */}
         <div
           ref={scrollRef}
           className="relative flex-1 overflow-y-auto no-scrollbar"
+          onScroll={(e) => setIsScrolled(e.currentTarget.scrollTop > 18)}
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
         >
@@ -1378,83 +1463,83 @@ export function App() {
               </div>
             }
           >
-            {/* Screen 1: Home / Overview */}
+            {/* Screen 1: Home — 5-Second Pulse */}
             {activeTab === "overview" && (
-              <div key="overview" className="keeper-tab-enter px-4 pb-28 space-y-4">
-                {/* New Roommate Activity Pill */}
-                {newTransactionIds.size > 0 && (
+              <div key="overview" className="keeper-tab-enter px-4 pt-1 pb-28 space-y-4">
+                <HomeHeroCard
+                  allTimeBalance={summary.allTimeBalance}
+                  totalContributed={summary.effectiveTotalContributed}
+                  totalSpent={summary.totalSpent}
+                  effectiveTarget={effectiveHeroTarget}
+                  appliedAdvanceCredit={summary.appliedAdvanceCredit}
+                  reservedForFutureWeeks={summary.reservedForFutureWeeks}
+                  periodLabel={periodWindow.label}
+                  comparisonLabel={periodWindow.comparisonLabel}
+                  spentDeltaPct={summary.spentDeltaPct}
+                  memberStatuses={summary.memberStatuses}
+                  currentUserId={store.profile.id}
+                  onOpenPool={() => {
+                    setBudgetSubTab("pool");
+                    handleSelectTab("budget");
+                  }}
+                />
+
+                {/* Single Priority-Ranked Smart Status Pill (At most 1 visible) */}
+                {weeklyOverspend.amount > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPeriodKey("this_week");
+                      setBudgetSubTab("pool");
+                      handleSelectTab("budget");
+                    }}
+                    className="flex w-full items-center justify-between gap-2 rounded-2xl border border-rose-700/20 bg-rose-50/90 px-3.5 py-2.5 text-left text-xs font-medium text-rose-800 cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-2 min-w-0">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-700" />
+                      <span className="truncate">
+                        Overspent weekly budget by {formatTZS(weeklyOverspend.amount)}
+                      </span>
+                    </span>
+                    <span className="shrink-0 font-semibold text-rose-900">Review</span>
+                  </button>
+                ) : dueSoonBillsCount > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBudgetSubTab("bills");
+                      handleSelectTab("budget");
+                    }}
+                    className="flex w-full items-center justify-between gap-2 rounded-2xl border border-stone-900/[0.08] bg-white px-3.5 py-2.5 text-left text-xs font-medium text-[#1C1C1E] cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-2 min-w-0">
+                      <span className="h-2 w-2 shrink-0 rounded-full bg-[#C6A87C]" />
+                      <CalendarClock className="h-3.5 w-3.5 shrink-0 text-[#8F703F]" />
+                      <span className="truncate">
+                        {dueSoonBillsCount} {dueSoonBillsCount === 1 ? "bill" : "bills"} due soon
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-[#8F703F]">Open</span>
+                  </button>
+                ) : newTransactionIds.size > 0 ? (
                   <Glass className="flex items-center justify-between gap-2 rounded-2xl px-3.5 py-2 text-xs">
                     <span className="inline-flex items-center gap-2 font-medium text-[#1C1C1E]">
                       <span className="h-1.5 w-1.5 rounded-full bg-[#C6A87C]" />
-                      <Bell className="h-3.5 w-3.5 shrink-0 text-[#52525B]" />
                       <span>
                         {newTransactionIds.size}{" "}
-                        {newTransactionIds.size === 1 ? "new entry" : "new entries"} since your last
-                        visit
+                        {newTransactionIds.size === 1 ? "new roommate entry" : "new roommate entries"}
                       </span>
                     </span>
                     <button
                       type="button"
                       onClick={markAllSeen}
-                      className="shrink-0 rounded-full bg-[#1C1C1E] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#2C2C30] transition-colors cursor-pointer"
+                      className="shrink-0 rounded-full bg-[#1C1C1E] px-2.5 py-1 text-[11px] font-medium text-white cursor-pointer"
                     >
                       Mark seen
                     </button>
                   </Glass>
-                )}
-
-              {/* Weekly On-Budget Congratulations Banner (once per completed on-budget week) */}
-              {showWeeklyCongratsCard && (
-                <div className="flex items-start justify-between gap-3 rounded-2xl border border-emerald-700/20 bg-emerald-50/85 px-3.5 py-3">
-                  <div className="flex items-start gap-2.5 min-w-0">
-                    <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-white">
-                      <Award className="h-4 w-4 text-[#E4CCA0]" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-emerald-900">
-                        Well done · On budget last week
-                      </div>
-                      <p className="mt-0.5 text-[11px] leading-snug text-emerald-900/85 tabular-nums">
-                        {store.household.name} spent {formatTZS(lastWeekCongrats.spentAmount)} of{" "}
-                        {formatTZS(lastWeekCongrats.targetAmount)} ({lastWeekCongrats.rangeLabel})
-                        {lastWeekCongrats.savedAmount > 0
-                          ? ` — saved ${formatTZS(lastWeekCongrats.savedAmount)}`
-                          : " — right on target"}
-                        .
-                      </p>
-                      {summary.allTimeBalance > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPeriodKey("this_week");
-                            setBudgetSubTab("pool");
-                            handleSelectTab("budget");
-                          }}
-                          className="mt-1.5 inline-flex items-center rounded-lg border border-emerald-800/20 bg-white px-2.5 py-1 text-[11px] font-medium text-emerald-900 hover:bg-emerald-100/60 cursor-pointer"
-                        >
-                          Use leftover to lower this week&apos;s shares
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    aria-label="Dismiss weekly congratulations"
-                    onClick={() => {
-                      dismissWeeklyCongrats(store.household!.id, lastWeekCongrats.weekStartISO);
-                      setDismissedCongratsWeek(lastWeekCongrats.weekStartISO);
-                    }}
-                    className="rounded-lg p-1 text-emerald-800/70 hover:bg-emerald-100 hover:text-emerald-900 cursor-pointer"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              )}
-
-              {/* Quick Overspend / Bills Due / House Needs Reminder Strip */}
-              {(weeklyOverspend.amount > 0 || dueSoonBillsCount > 0 || pendingNeedsCount > 0) && (
-                <div className="flex flex-wrap items-center gap-2">
-                  {weeklyOverspend.amount > 0 && (
+                ) : showWeeklyCongratsCard ? (
+                  <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-700/20 bg-emerald-50/85 px-3.5 py-2.5 text-xs">
                     <button
                       type="button"
                       onClick={() => {
@@ -1462,133 +1547,107 @@ export function App() {
                         setBudgetSubTab("pool");
                         handleSelectTab("budget");
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-700/25 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-800 hover:bg-rose-100/70 transition-colors cursor-pointer"
+                      className="flex items-center gap-2 min-w-0 text-left cursor-pointer"
                     >
-                      <AlertTriangle className="h-3.5 w-3.5 text-rose-700" />
-                      <span>Overspent by {formatTZS(weeklyOverspend.amount)}</span>
-                    </button>
-                  )}
-                  {dueSoonBillsCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setBudgetSubTab("bills");
-                        handleSelectTab("budget");
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-stone-900/[0.08] bg-white px-3 py-1.5 text-xs font-medium text-[#1C1C1E] hover:bg-stone-50 transition-colors cursor-pointer"
-                    >
-                      <span className="h-1.5 w-1.5 rounded-full bg-[#C6A87C]" />
-                      <CalendarClock className="h-3.5 w-3.5 text-[#52525B]" />
-                      <span>
-                        {dueSoonBillsCount} {dueSoonBillsCount === 1 ? "bill" : "bills"} due soon
+                      <Award className="h-4 w-4 shrink-0 text-emerald-700" />
+                      <span className="truncate font-medium text-emerald-900">
+                        On budget last week
+                        {lastWeekCongrats.savedAmount > 0
+                          ? ` · saved ${formatTZS(lastWeekCongrats.savedAmount)}`
+                          : ""}
                       </span>
                     </button>
-                  )}
-                  {pendingNeedsCount > 0 && (
                     <button
                       type="button"
+                      aria-label="Dismiss weekly congratulations"
                       onClick={() => {
-                        setBudgetSubTab("needs");
-                        handleSelectTab("budget");
+                        dismissWeeklyCongrats(store.household!.id, lastWeekCongrats.weekStartISO);
+                        setDismissedCongratsWeek(lastWeekCongrats.weekStartISO);
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-stone-900/[0.08] bg-white px-3 py-1.5 text-xs font-medium text-[#52525B] hover:bg-stone-50 hover:text-[#1C1C1E] transition-colors cursor-pointer"
+                      className="rounded-lg p-1 text-emerald-800/70 hover:text-emerald-900 cursor-pointer"
                     >
-                      <span>
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ) : pendingNeedsCount > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBudgetSubTab("needs");
+                      handleSelectTab("budget");
+                    }}
+                    className="flex w-full items-center justify-between gap-2 rounded-2xl border border-stone-900/[0.08] bg-white px-3.5 py-2.5 text-left text-xs font-medium text-[#52525B] cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-2 min-w-0">
+                      <ShoppingBasket className="h-3.5 w-3.5 shrink-0 text-[#8F703F]" />
+                      <span className="truncate">
                         {pendingNeedsCount} house {pendingNeedsCount === 1 ? "need" : "needs"} to
                         restock
                       </span>
-                    </button>
-                  )}
-                </div>
-              )}
+                    </span>
+                    <span className="shrink-0 text-[#1C1C1E]">View</span>
+                  </button>
+                ) : null}
 
-              {/* Actionable First-Time Household Guide */}
-              {isBrandNewHouse && (
-                <section className="rounded-2xl border border-stone-900/[0.08] bg-white p-4 space-y-3">
-                  <div>
-                    <h2 className="text-sm font-semibold text-[#1C1C1E]">
-                      {store.household.name} is ready
-                    </h2>
-                    <p className="mt-0.5 text-xs text-[#52525B]">
-                      Record your first weekly contribution or copy the invite key for your roommates
-                    </p>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <SoftButton
-                      variant="filled"
-                      onClick={() => handleOpenAdd("contribution")}
-                      icon={<Plus className="h-3.5 w-3.5" />}
-                      className="w-full !h-9 text-xs font-medium"
-                    >
-                      First contribution
-                    </SoftButton>
-                    <SoftButton
-                      onClick={() => void handleCopyInviteQuick(store.household!.invite_code)}
-                      icon={<Copy className="h-3.5 w-3.5" />}
-                      className="w-full !h-9 text-xs font-medium"
-                    >
-                      Copy invite key
-                    </SoftButton>
-                  </div>
-                </section>
-              )}
+                {/* Actionable First-Time Household Guide */}
+                {isBrandNewHouse && (
+                  <section className="rounded-2xl border border-stone-900/[0.08] bg-white p-4 space-y-3">
+                    <div>
+                      <h2 className="text-sm font-semibold text-[#1C1C1E]">
+                        {store.household.name} is ready
+                      </h2>
+                      <p className="mt-0.5 text-xs text-[#52525B]">
+                        Record your first contribution or share the invite key with your roommate
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <SoftButton
+                        variant="filled"
+                        onClick={() => handleOpenAdd("contribution")}
+                        icon={<Plus className="h-3.5 w-3.5" />}
+                        className="w-full !h-9 text-xs font-medium"
+                      >
+                        First contribution
+                      </SoftButton>
+                      <SoftButton
+                        onClick={() => void handleCopyInviteQuick(store.household!.invite_code)}
+                        icon={<Copy className="h-3.5 w-3.5" />}
+                        className="w-full !h-9 text-xs font-medium"
+                      >
+                        Copy invite key
+                      </SoftButton>
+                    </div>
+                  </section>
+                )}
 
-              <KpiCards
-                totalSpent={summary.totalSpent}
-                totalContributed={summary.effectiveTotalContributed}
-                appliedAdvanceCredit={summary.appliedAdvanceCredit}
-                reservedForFutureWeeks={summary.reservedForFutureWeeks}
-                remainingBalance={summary.remainingBalance}
-                allTimeBalance={summary.allTimeBalance}
-                periodLabel={periodWindow.label}
-                comparisonLabel={periodWindow.comparisonLabel}
-                spentDeltaPct={summary.spentDeltaPct}
-                contributedDeltaPct={summary.contributedDeltaPct}
-              />
+                <TransactionList
+                  title="Recent activity"
+                  transactions={summary.weekTransactions}
+                  currentUserId={store.profile.id}
+                  newTransactionIds={newTransactionIds}
+                  onEdit={handleOpenEdit}
+                  onDelete={handleDeleteTransaction}
+                  maxItems={5}
+                  onViewAll={() => handleSelectTab("ledger")}
+                />
 
-              <WeeklyBarChart
-                dailySeries={summary.dailySeries}
-                periodKind={periodWindow.kind}
-                comparisonLabel={periodWindow.comparisonLabel}
-                spentDeltaPct={summary.spentDeltaPct}
-                appliedAdvanceCredit={summary.appliedAdvanceCredit}
-                reservedForFutureWeeks={summary.reservedForFutureWeeks}
-              />
-
-              <CategoryBreakdown
-                categories={summary.categories}
-                totalSpent={summary.totalSpent}
-                periodKind={periodWindow.kind}
-                comparisonLabel={periodWindow.comparisonLabel}
-                spentDeltaPct={summary.spentDeltaPct}
-                onViewAll={() => handleSelectTab("ledger")}
-              />
-
-              <TransactionList
-                title="Recent activity"
-                transactions={summary.weekTransactions}
-                currentUserId={store.profile.id}
-                newTransactionIds={newTransactionIds}
-                onEdit={handleOpenEdit}
-                onDelete={handleDeleteTransaction}
-                maxItems={5}
-                onViewAll={() => handleSelectTab("ledger")}
-              />
-
-              <MonthlyRecapCard
-                recap={monthlyRecap}
-                onDownloadMonthlyPdf={handleExportLedgerPdf}
-              />
+                <HomeInsightsCard
+                  categories={summary.categories}
+                  dailySeries={summary.dailySeries}
+                  periodKind={periodWindow.kind}
+                  onOpenLedger={() => handleSelectTab("ledger")}
+                />
               </div>
             )}
 
-            {/* Screen 2: Ledger */}
+            {/* Screen 2: Activity (Ledger) */}
             {activeTab === "ledger" && (
-              <div key="ledger" className="keeper-tab-enter px-4 pb-28">
+              <div key="ledger" className="keeper-tab-enter px-4 pt-1 pb-28">
                 <LedgerView
                   householdName={store.household.name}
                   transactions={store.transactions}
                   members={store.members}
+                  monthlyRecap={monthlyRecap}
                   currentUserId={store.profile.id}
                   newTransactionIds={newTransactionIds}
                   onEdit={handleOpenEdit}
@@ -1716,6 +1775,8 @@ export function App() {
                   poolCashAvailable={Math.max(0, summary?.allTimeBalance ?? 0)}
                   isDemoMode={store.isDemoMode}
                   realtimeConnected={store.realtimeConnected}
+                  keyPassOpen={houseKeyPassOpen}
+                  onKeyPassOpenChange={setHouseKeyPassOpen}
                   onRenameHousehold={store.renameHousehold}
                   onPromoteMember={store.promoteMember}
                   onRemoveMember={store.removeMember}
@@ -1752,9 +1813,9 @@ export function App() {
               </div>
             )}
 
-            {/* Screen 5: Account & Support */}
+            {/* Screen 5: Account & Support (Opened via Top-Right Avatar) */}
             {activeTab === "account" && (
-              <div key="account" className="keeper-tab-enter px-4 pb-28">
+              <div key="account" className="keeper-tab-enter px-4 pt-1 pb-10">
                 <AccountView
                   profile={store.profile}
                   householdName={store.household.name}
@@ -1832,12 +1893,14 @@ export function App() {
         </div>
       )}
 
-      {/* Floating Dark Frosted Glass Navigation Bar */}
-      <BottomDock
-        activeTab={activeTab}
-        onSelectTab={handleSelectTab}
-        onOpenAdd={() => handleOpenAdd("expense")}
-      />
+      {/* Floating Dark Frosted Glass 4-Tab Navigation Bar (hidden on Account sub-view) */}
+      {activeTab !== "account" && (
+        <BottomDock
+          activeTab={activeTab}
+          onSelectTab={handleSelectTab}
+          onOpenAdd={() => handleOpenAdd("expense")}
+        />
+      )}
 
       {/* Quick Record / Edit Contribution & Expense Sheet */}
       <Suspense fallback={null}>
