@@ -12,6 +12,7 @@ import {
   Plus,
   QrCode,
   ShoppingBasket,
+  Sparkles,
   WifiOff,
   X,
 } from "lucide-react";
@@ -68,6 +69,7 @@ import {
   computeMonthlyRecap,
   computePoolLoanCashAdjustment,
   computePeriodSummary,
+  detectMonthlySwitchSuggestion,
   getBillDueStatus,
   getPeriodWindow,
   JS_DAY_SHORT,
@@ -138,6 +140,7 @@ const TAB_ORDER: ActiveTab[] = ["overview", "ledger", "budget", "household"];
 const PENDING_JOIN_KEY = "keeper_pending_join_code";
 const PENDING_VERIFY_KEY = "keeper_pending_verify_code";
 const LAST_SEEN_PREFIX = "keeper_last_seen_v1:";
+const DISMISSED_MONTHLY_SUGGEST_KEY = "keeper_dismissed_monthly_suggest_v1";
 const ANDROID_ONBOARDED_KEY = "keeper_android_onboarded_v1";
 const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
@@ -211,6 +214,14 @@ export function App() {
   const [previousTab, setPreviousTab] = useState<ActiveTab>("overview");
   const [budgetSubTab, setBudgetSubTab] = useState<BudgetSubTab>("pool");
   const [periodKey, setPeriodKey] = useState<PeriodKey>("this_week");
+  const [dismissedMonthlyTxId, setDismissedMonthlyTxId] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(DISMISSED_MONTHLY_SUGGEST_KEY);
+    } catch {
+      return null;
+    }
+  });
+  const [switchingToMonthly, setSwitchingToMonthly] = useState(false);
   const [houseKeyPassOpen, setHouseKeyPassOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
@@ -679,9 +690,18 @@ export function App() {
   );
 
   const activeIndex = TAB_ORDER.indexOf(activeTab);
+  const budgetCycle = store.household?.budget_cycle ?? "weekly";
+  const monthStartDay = Math.min(28, Math.max(1, Math.round(store.household?.month_start_day ?? 1)));
+
+  // Automatically default period to match the household's active budget cycle
+  useEffect(() => {
+    if (!store.household?.id) return;
+    setPeriodKey(budgetCycle === "monthly" ? "this_month" : "this_week");
+  }, [budgetCycle, store.household?.id]);
+
   const periodWindow = useMemo(
-    () => getPeriodWindow(periodKey, new Date(), weekStartInfo.startDay),
-    [periodKey, weekStartInfo.startDay],
+    () => getPeriodWindow(periodKey, new Date(), weekStartInfo.startDay, monthStartDay),
+    [monthStartDay, periodKey, weekStartInfo.startDay],
   );
 
   // Clear pending invite code once the user is inside a household, or auto-join right after auth
@@ -733,8 +753,12 @@ export function App() {
       store.household.weekly_boosts,
       store.household.week_cycle_start,
       computePoolLoanCashAdjustment(store.householdLoans, store.householdLoanRepayments),
+      budgetCycle,
+      monthStartDay,
     );
   }, [
+    budgetCycle,
+    monthStartDay,
     periodKey,
     store.household,
     store.householdLoanRepayments,
@@ -753,10 +777,40 @@ export function App() {
     [store.needs],
   );
 
-  // Weekly budget overspend detection (evaluated on current week regardless of active filter)
+  // Cycle-aware overspend detection (checks current month in Monthly mode, current week in Weekly mode)
   const weeklyOverspend = useMemo(() => {
     if (!store.household || store.household.weekly_budget_target <= 0) {
       return { amount: 0, target: 0, spent: 0, weekStartISO: "" };
+    }
+    if (budgetCycle === "monthly") {
+      const thisMonthWin = getPeriodWindow(
+        "this_month",
+        new Date(),
+        weekStartInfo.startDay,
+        monthStartDay,
+      );
+      const thisMonthSum = computePeriodSummary(
+        store.transactions,
+        store.members,
+        store.household.member_weekly_share,
+        "this_month",
+        new Date(),
+        weekStartInfo.startDay,
+        store.household.weekly_budget_target,
+        store.household.weekly_boosts,
+        store.household.week_cycle_start,
+        0,
+        "monthly",
+        monthStartDay,
+      );
+      const effectiveTarget = Math.max(0, store.household.weekly_budget_target);
+      const over = Math.max(0, thisMonthSum.totalSpent - effectiveTarget);
+      return {
+        amount: over,
+        target: effectiveTarget,
+        spent: thisMonthSum.totalSpent,
+        weekStartISO: thisMonthWin.startISO,
+      };
     }
     const thisWeekWin = getPeriodWindow("this_week", new Date(), weekStartInfo.startDay);
     const thisWeekSum = computePeriodSummary(
@@ -769,6 +823,9 @@ export function App() {
       store.household.weekly_budget_target,
       store.household.weekly_boosts,
       store.household.week_cycle_start,
+      0,
+      "weekly",
+      monthStartDay,
     );
     const evalPlan = evaluateOverspendPlan(
       store.household.overspend_plan,
@@ -788,7 +845,50 @@ export function App() {
       spent: thisWeekSum.totalSpent,
       weekStartISO: thisWeekWin.startISO,
     };
-  }, [store.household, store.members, store.transactions, weekStartInfo.startDay]);
+  }, [budgetCycle, monthStartDay, store.household, store.members, store.transactions, weekStartInfo.startDay]);
+
+  // Smart auto-detect suggestion: when on Weekly and someone contributes >= 4x weekly share
+  const monthlySuggestion = useMemo(() => {
+    if (!store.household || budgetCycle !== "weekly") return null;
+    const thisWeekWin = getPeriodWindow("this_week", new Date(), weekStartInfo.startDay);
+    const suggestion = detectMonthlySwitchSuggestion({
+      budgetCycle,
+      memberWeeklyShare: store.household.member_weekly_share,
+      transactions: store.transactions,
+      weekStartISO: thisWeekWin.startISO,
+      weekEndISO: thisWeekWin.endISO,
+    });
+    if (!suggestion || suggestion.triggerTxId === dismissedMonthlyTxId) return null;
+    return suggestion;
+  }, [budgetCycle, dismissedMonthlyTxId, store.household, store.transactions, weekStartInfo.startDay]);
+
+  const handleDismissMonthlySuggestion = (txId: string) => {
+    setDismissedMonthlyTxId(txId);
+    try {
+      localStorage.setItem(DISMISSED_MONTHLY_SUGGEST_KEY, txId);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const handleAcceptMonthlySuggestion = async () => {
+    if (!monthlySuggestion || !store.household) return;
+    const memberCount = Math.max(1, store.members.length);
+    const totalMonthly = monthlySuggestion.suggestedShare * memberCount;
+    setSwitchingToMonthly(true);
+    try {
+      await store.updateBudget(totalMonthly, monthlySuggestion.suggestedShare, {
+        budgetCycle: "monthly",
+        monthStartDay: monthlySuggestion.suggestedMonthStartDay,
+      });
+      setPeriodKey("this_month");
+      showToast(
+        `Switched to Monthly budget (${formatTZS(totalMonthly)}/mo · ${formatTZS(monthlySuggestion.suggestedShare)}/member)`,
+      );
+    } finally {
+      setSwitchingToMonthly(false);
+    }
+  };
 
   // Completed previous-week on-budget celebration check (requires real spending <= target)
   const lastWeekCongrats = useMemo(() => {
@@ -1220,7 +1320,7 @@ export function App() {
   }
 
   const periodOption = (key: PeriodKey): MenuEntry => {
-    const win = getPeriodWindow(key, new Date(), weekStartInfo.startDay);
+    const win = getPeriodWindow(key, new Date(), weekStartInfo.startDay, monthStartDay);
     return {
       label: win.label,
       icon:
@@ -1247,11 +1347,11 @@ export function App() {
     activeTab === "overview" || (activeTab === "budget" && budgetSubTab === "pool");
 
   const activeHeroBoost =
-    periodWindow.kind === "week"
+    budgetCycle === "weekly" && periodWindow.kind === "week"
       ? getBoostForWeek(store.household.weekly_boosts, periodWindow.startISO)
       : null;
   const activeHeroEval =
-    periodWindow.kind === "week"
+    budgetCycle === "weekly" && periodWindow.kind === "week"
       ? evaluateOverspendPlan(
           store.household.overspend_plan,
           periodWindow.startISO,
@@ -1259,9 +1359,13 @@ export function App() {
         )
       : null;
   const heroBaseTarget =
-    periodWindow.kind === "month"
-      ? store.household.weekly_budget_target * 4
-      : store.household.weekly_budget_target + (activeHeroBoost?.extraTotal ?? 0);
+    budgetCycle === "monthly"
+      ? periodWindow.kind === "month"
+        ? store.household.weekly_budget_target
+        : Math.round(store.household.weekly_budget_target / 4)
+      : periodWindow.kind === "month"
+        ? store.household.weekly_budget_target * 4
+        : store.household.weekly_budget_target + (activeHeroBoost?.extraTotal ?? 0);
   const effectiveHeroTarget = Math.max(
     0,
     heroBaseTarget - (activeHeroEval?.status === "active" ? activeHeroEval.budgetDeduction : 0),
@@ -1484,12 +1588,55 @@ export function App() {
                   }}
                 />
 
+                {/* Smart Auto-Detect Monthly Switch Suggestion (Liquid Glass Card) */}
+                {monthlySuggestion && (
+                  <Glass className="rounded-2xl p-3.5 space-y-2.5">
+                    <div className="flex items-start gap-2.5">
+                      <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-[#1C1C1E] text-[#E4CCA0]">
+                        <Sparkles className="h-3.5 w-3.5" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-[#1C1C1E]">
+                          Looks like you&apos;re pooling monthly
+                        </div>
+                        <p className="mt-0.5 text-[11px] leading-snug text-[#52525B] tabular-nums">
+                          {monthlySuggestion.contributorName} recorded{" "}
+                          <strong className="text-[#1C1C1E]">
+                            {formatTZS(monthlySuggestion.detectedAmount)}
+                          </strong>
+                          . Switch to Monthly ({formatTZS(monthlySuggestion.suggestedShare)}/member ·{" "}
+                          {formatTZS(
+                            monthlySuggestion.suggestedShare * Math.max(1, store.members.length),
+                          )}{" "}
+                          total)?
+                        </p>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <SoftButton
+                        variant="filled"
+                        disabled={switchingToMonthly}
+                        onClick={() => void handleAcceptMonthlySuggestion()}
+                        className="w-full !h-9 text-xs font-medium"
+                      >
+                        {switchingToMonthly ? "Switching..." : "Switch to Monthly"}
+                      </SoftButton>
+                      <SoftButton
+                        onClick={() => handleDismissMonthlySuggestion(monthlySuggestion.triggerTxId)}
+                        className="w-full !h-9 text-xs font-medium"
+                      >
+                        Keep Weekly
+                      </SoftButton>
+                    </div>
+                  </Glass>
+                )}
+
                 {/* Single Priority-Ranked Smart Status Pill (At most 1 visible) */}
                 {weeklyOverspend.amount > 0 ? (
                   <button
                     type="button"
                     onClick={() => {
-                      setPeriodKey("this_week");
+                      setPeriodKey(budgetCycle === "monthly" ? "this_month" : "this_week");
                       setBudgetSubTab("pool");
                       handleSelectTab("budget");
                     }}
@@ -1498,7 +1645,8 @@ export function App() {
                     <span className="inline-flex items-center gap-2 min-w-0">
                       <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-700" />
                       <span className="truncate">
-                        Overspent weekly budget by {formatTZS(weeklyOverspend.amount)}
+                        Overspent {budgetCycle === "monthly" ? "monthly" : "weekly"} budget by{" "}
+                        {formatTZS(weeklyOverspend.amount)}
                       </span>
                     </span>
                     <span className="shrink-0 font-semibold text-rose-900">Review</span>
@@ -1633,8 +1781,9 @@ export function App() {
 
                 <HomeInsightsCard
                   categories={summary.categories}
-                  dailySeries={summary.dailySeries}
-                  periodKind={periodWindow.kind}
+                  transactions={store.transactions}
+                  periodWindow={periodWindow}
+                  effectiveTarget={effectiveHeroTarget}
                   onOpenLedger={() => handleSelectTab("ledger")}
                 />
               </div>

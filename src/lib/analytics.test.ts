@@ -6,10 +6,13 @@ import {
   computeMonthlyRecap,
   computePoolLoanCashAdjustment,
   computePeriodSummary,
+  computeSpendTrajectory,
   computeWeekCycleStartISO,
   computeWeeklySummary,
   computeWhoOwesWhom,
+  detectMonthlySwitchSuggestion,
   getBillDueStatus,
+  getMonthWindow,
   getWeekWindow,
   resolveWeekStartDay,
 } from "./analytics";
@@ -1324,5 +1327,161 @@ describe("computeWhoOwesWhom", () => {
     const recap = computeMonthlyRecap(txs, new Date(2026, 10, 20));
     expect(recap.totalPooled).toBe(25000);
     expect(recap.totalSpent).toBe(10000);
+  });
+});
+
+describe("monthly budget cycle & custom month start day", () => {
+  it("builds a custom monthly window spanning across calendar months", () => {
+    // Dec 20 with monthStartDay = 15 -> Dec 15 .. Jan 14
+    const win = getMonthWindow(0, new Date(2026, 11, 20), 15);
+    expect(win.startISO).toBe("2026-12-15");
+    expect(win.endISO).toBe("2027-01-14");
+    expect(win.days.length).toBe(31);
+
+    // Dec 10 with monthStartDay = 15 -> Nov 15 .. Dec 14
+    const earlier = getMonthWindow(0, new Date(2026, 11, 10), 15);
+    expect(earlier.startISO).toBe("2026-11-15");
+    expect(earlier.endISO).toBe("2026-12-14");
+  });
+
+  it("tracks lump-sum 60k and 15k/week contributors together under a 60k monthly share", () => {
+    const txs: Transaction[] = [
+      {
+        id: "m1",
+        household_id: "h1",
+        recorded_by: "u1",
+        paid_by: "u1",
+        type: "contribution",
+        amount: 60000,
+        category: "contribution",
+        description: "Monthly pool share",
+        transaction_date: "2026-12-16",
+        created_at: "2026-12-16T08:00:00Z",
+      },
+      {
+        id: "m2",
+        household_id: "h1",
+        recorded_by: "u2",
+        paid_by: "u2",
+        type: "contribution",
+        amount: 15000,
+        category: "contribution",
+        description: "Week 1 installment",
+        transaction_date: "2026-12-17",
+        created_at: "2026-12-17T08:00:00Z",
+      },
+      {
+        id: "e1",
+        household_id: "h1",
+        recorded_by: "u1",
+        type: "expense",
+        amount: 120000,
+        category: "food",
+        description: "Bulk monthly groceries",
+        transaction_date: "2026-12-18",
+        created_at: "2026-12-18T12:00:00Z",
+      },
+    ];
+
+    const summary = computePeriodSummary(
+      txs,
+      MEMBERS,
+      60000,
+      "this_month",
+      new Date(2026, 11, 20),
+      6,
+      180000,
+      null,
+      null,
+      0,
+      "monthly",
+      15,
+    );
+
+    const u1 = summary.memberStatuses.find((m) => m.member.user_id === "u1")!;
+    const u2 = summary.memberStatuses.find((m) => m.member.user_id === "u2")!;
+    expect(u1.expectedShare).toBe(60000);
+    expect(u1.remainingDue).toBe(0);
+    expect(u2.expectedShare).toBe(60000);
+    expect(u2.remainingDue).toBe(45000);
+    expect(summary.totalSpent).toBe(120000);
+  });
+
+  it("suggests switching to Monthly when a Weekly house gets a >= 4x lump-sum contribution", () => {
+    const txs: Transaction[] = [
+      {
+        id: "big-1",
+        household_id: "h1",
+        recorded_by: "u1",
+        paid_by: "u1",
+        type: "contribution",
+        amount: 60000,
+        category: "contribution",
+        description: "Full month pool",
+        transaction_date: "2026-12-19",
+        created_at: "2026-12-19T09:00:00Z",
+        payer: MEMBERS[0].profile,
+      },
+    ];
+
+    const suggestion = detectMonthlySwitchSuggestion({
+      budgetCycle: "weekly",
+      memberWeeklyShare: 15000,
+      transactions: txs,
+      weekStartISO: "2026-12-19",
+      weekEndISO: "2026-12-25",
+    });
+
+    expect(suggestion).not.toBeNull();
+    expect(suggestion?.suggestedShare).toBe(60000);
+    expect(suggestion?.suggestedMonthStartDay).toBe(19);
+    expect(suggestion?.contributorName).toBe("Amani");
+
+    // Returns null once already on monthly
+    expect(
+      detectMonthlySwitchSuggestion({
+        budgetCycle: "monthly",
+        memberWeeklyShare: 60000,
+        transactions: txs,
+        weekStartISO: "2026-12-19",
+        weekEndISO: "2026-12-25",
+      }),
+    ).toBeNull();
+  });
+
+  it("computes cumulative spend trajectory, daily pace, forecast, and safe daily spend", () => {
+    const win = getMonthWindow(0, new Date(2026, 11, 20), 15); // Dec 15 .. Jan 14 (31 days)
+    const txs: Transaction[] = [
+      {
+        id: "t1",
+        household_id: "h1",
+        recorded_by: "u1",
+        type: "expense",
+        amount: 30000,
+        category: "food",
+        description: "Groceries",
+        transaction_date: "2026-12-15",
+        created_at: "2026-12-15T10:00:00Z",
+      },
+      {
+        id: "t2",
+        household_id: "h1",
+        recorded_by: "u2",
+        type: "expense",
+        amount: 30000,
+        category: "electricity_water",
+        description: "LUKU",
+        transaction_date: "2026-12-20",
+        created_at: "2026-12-20T10:00:00Z",
+      },
+    ];
+    // On Dec 20 (6 elapsed days: Dec 15..20, 25 remaining days)
+    const traj = computeSpendTrajectory(txs, win, 180000, new Date(2026, 11, 20));
+    expect(traj.currentSpent).toBe(60000);
+    expect(traj.dailyPace).toBe(10000);
+    expect(traj.remainingDays).toBe(25);
+    expect(traj.projectedTotal).toBe(310000);
+    expect(traj.willExceedBudget).toBe(true);
+    expect(traj.safePerDayLeft).toBe(4800); // (180000 - 60000) / 25
   });
 });

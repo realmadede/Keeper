@@ -46,6 +46,8 @@ create table if not exists public.households (
   invite_code text not null unique default public.generate_invite_code(),
   week_start_day smallint check (week_start_day is null or week_start_day between 0 and 6),
   week_cycle_start date,
+  budget_cycle text not null default 'weekly' check (budget_cycle in ('weekly', 'monthly')),
+  month_start_day smallint not null default 1 check (month_start_day between 1 and 28),
   created_by uuid references public.profiles(id) on delete set null,
   created_at timestamptz not null default now()
 );

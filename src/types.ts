@@ -1,5 +1,6 @@
 export type TransactionType = "contribution" | "expense";
 export type TransactionFundingSource = "pool" | "own_pocket";
+export type BudgetCycle = "weekly" | "monthly";
 
 export type ExpenseCategoryId =
   | "food"
@@ -86,6 +87,8 @@ export interface Household {
   weekly_boosts?: WeeklyBoostEntry[] | null;
   week_start_day?: number | null;
   week_cycle_start?: string | null;
+  budget_cycle?: BudgetCycle;
+  month_start_day?: number | null;
 }
 
 export interface HouseholdMember {
