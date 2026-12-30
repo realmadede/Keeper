@@ -4,9 +4,7 @@ import "./index.css";
 import { App } from "./App";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { applyFontScale } from "./lib/fontScale";
-import { applyTheme } from "./lib/theme";
 
-applyTheme();
 applyFontScale();
 
 createRoot(document.getElementById("root")!).render(

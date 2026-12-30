@@ -106,7 +106,6 @@ import {
   shouldNotifyWeeklyCongrats,
 } from "./lib/overspendPlan";
 import { sanitizeInviteCode } from "./lib/security";
-import { applyTheme, subscribeThemeChanges } from "./lib/theme";
 import type { ActiveTab, BudgetSubTab, PeriodKey, Transaction, TransactionType } from "./types";
 
 const TAB_ORDER: ActiveTab[] = ["overview", "ledger", "budget", "household", "account"];
@@ -176,12 +175,6 @@ export function App() {
     }
   });
   const [switchingToMonthly, setSwitchingToMonthly] = useState(false);
-
-  // Keep live OS theme changes synced when Appearance is set to System
-  useEffect(() => {
-    applyTheme();
-    return subscribeThemeChanges(() => {});
-  }, []);
   const [modalOpen, setModalOpen] = useState(false);
   const [modalInitialType, setModalInitialType] = useState<TransactionType>("expense");
   const [prefillDraft, setPrefillDraft] = useState<TransactionPrefill | null>(null);
