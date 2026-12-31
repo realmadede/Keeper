@@ -1,2 +1,3 @@
-- Fixed System dark mode detection on Android by switching Keeper's native Activity theme to DayNight and bridging Android's night-mode setting directly into the app.
-- Added Matte Obsidian night-mode launch and status bar colors to eliminate white launch flashes in Dark Mode.
+- Monthly overpayments now automatically carry forward as advance credit into the next monthly cycle.
+- Removed the self-Remind button from your own contribution row so Remind only appears for other roommates.
+- Updated project documentation for Keeper v2.
