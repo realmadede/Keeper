@@ -39,12 +39,13 @@ Keeper runs on the **Web** (`main` branch, deployed on Vercel with [Glisse](http
 ## Features
 
 ### Household Budgeting & Ledger
-- **Private Households & 8-Character Invite Keys**: Create a shared house or join using an 8-character House Key, QR code, or `?join=CODE` invite link.
+- **Private Households & Apple Wallet-Style House Key Pass**: Create a shared house or join using an 8-character House Key, scannable QR pass, or `?join=CODE` invite link.
 - **Email & Google Sign-In**: Sign in with email/password or Google OAuth, with custom recovery emails ([`supabase/templates/recovery.html`](./supabase/templates/recovery.html)).
-- **Weekly & Monthly Views (`W1-W5`)**: Switch across `This Week`, `Last Week`, `2 Weeks Ago`, `This Month`, and `Last Month`, with a zero-dependency daily/weekly bar chart, category breakdown, and an end-of-month recap with 1-tap PDF export.
-- **Single-Entry `Own pocket` Expenses**: Switch between **House cash** and **Own pocket** when logging or editing an expense. Selecting `Own pocket` saves one single record (`funding_source = 'own_pocket'`) that credits that roommate's weekly share while keeping physical **Cash on hand** unchanged — with a live preview before saving and an `Own pocket` badge in the ledger.
-- **Multi-Week Advance Credit & Shortfalls**: Paying two or more weeks ahead reserves the excess for future weeks (`reservedForFutureWeeks`) and carries forward credit automatically instead of inflating the current week. Unpaid shortfalls carry into the next week with a 1-tap **Remind** button. Also supports one-time weekly boosts, overspend recovery plans, and applying leftover cash to lower next week's shares.
-- **Recurring Bills & House Needs**: Track monthly or multi-month recurring bills and shared shopping needs, split equally or record 1-member purchases (`Paid by 1 member` / `Bought by 1 member`), optionally apply leftover pool cash, and track pairwise settlements in **House -> Who owes whom**.
+- **Obsidian & Brass Home Hero + Spend Trajectory Forecast**: Glance at **Cash on hand**, embedded budget pace bar, and roommate share status dots in one centerpiece card. Inspect **Spending** (stacked category share) and **Forecast** (interactive Champagne Brass cumulative spend curve with touch/pointer scrubbing, budget ceiling line, daily pace, projected total, and safe daily spend left) inside **Home -> Insights**.
+- **Weekly & Monthly Budget Cycles (Custom Start Day)**: Switch between **Weekly** (custom weekday start, e.g. Saturday) and **Monthly** (custom start day `1st`–`28th`, e.g. `26th`) inside **Plan -> Budget & cycle**. Enter each member's share once and Keeper automatically calculates the total house budget (`members × share`). When on Weekly, a lump-sum contribution (`>= 4×` weekly share) triggers a 1-tap Liquid Glass suggestion to switch to Monthly.
+- **Advance Credit, Carry-Over & Shortfalls**: Overpayments carry forward cleanly into the next weekly or monthly cycle (`carryOverCredit`, `appliedAdvanceCredit`, and `reservedForFutureWeeks`) without inflating the current period. Includes 1-tap **Remind** for other roommates (never shown on your own row), one-time weekly boosts, overspend recovery plans, and applying leftover cash to lower shares.
+- **3-Second Quick-Add & Date-Grouped Activity**: Record entries with a centered hero TZS amount, quick-amount chips, 1-tap frequent picks, a 4-column category grid, and single-entry **`Own pocket`** funding (`funding_source = 'own_pocket'`). Browse date-grouped transactions (`Today`, `Yesterday`, `Dec 28`) with a clean Entry Detail modal, a compact Filter sheet, and a `⋯` PDF/Verify menu.
+- **Recurring Bills, House Needs & Borrow/Repay**: Track recurring bills, Apple Reminders-style house needs, household pool/roommate loans (`HouseholdLoans`), and pairwise settlements prioritized at the top of **House -> Settle up**.
 - **Household Activity Log**: Permanently logs edits (with old and new amounts), deletions, budget updates, member changes, invite rotations, and backup restores in **House -> Activity log**.
 
 ### Record & Payback Safety
@@ -66,8 +67,8 @@ Keeper runs on the **Web** (`main` branch, deployed on Vercel with [Glisse](http
 - **1-Tap Roommate Nudge (`send-roommate-nudge`)**: Manually nudge a roommate directly from the weekly pool or payback card.
 
 ### Web vs. Android Experience
-- **Keeper Web (`main`)**: Uses **Glisse** (`glisse@1.0.2`) Liquid Glass controls and a web-native **Account** screen with **Profile & Password**, **Display** (`Text size`), **Security & data** (`Active sessions -> Log out others` and encrypted `.keeper` backup export/check/restore), a **Keeper for Android** download card, and the live top-bar Notifications Inbox.
-- **Keeper Android (`Android`)**: Uses lightweight CSS glass tuned for smooth scrolling on mid-range Android devices, and includes mobile-native features: 3-slide onboarding, **4-digit PIN lock** with configurable auto-lock delay (`Immediately`, `1 min`, `5 min`), **fingerprint/face unlock**, **offline cache & `Pending sync` queue**, **Moving to a new phone** transfer flow, native **FCM push alerts**, and an **in-app APK updater** (`AppUpdaterPlugin.java`).
+- **Keeper Web (`main`)**: Always **Warm Stone Light Mode**, using **Glisse** (`glisse@1.0.2`) Liquid Glass controls, a 2-column desktop **Home** (`HomeHeroCard` + `HomeInsightsCard`), collapsible **`WebSidebar`** (`Home`, `Activity`, `Plan`, `House` + Profile Avatar footer for **Account**), **Display** (`Text size`), **Security & data** (`Active sessions -> Log out others` and encrypted `.keeper` backup export/check/restore), a **Keeper for Android** download card, and the live top-bar Notifications Inbox.
+- **Keeper Android (`Android`)**: Spacious **4-tab floating Liquid Glass dock** (`Home`, `Activity`, `Plan`, `House` + detached Brass `+` FAB), **Account** in the top-right Profile Avatar, pull-to-refresh syncing, **Light / Dark (Matte Obsidian & Champagne Brass) / System** appearance mode with native Android DayNight theme & live OS night-mode bridge, 3-slide onboarding, **4-digit PIN lock** with configurable auto-lock delay (`Immediately`, `1 min`, `5 min`), **fingerprint/face unlock**, **offline cache & `Pending sync` queue**, **Moving to a new phone** transfer flow, native **FCM push alerts**, and an **in-app APK updater** (`AppUpdaterPlugin.java`).
 - **Text Size Engine (Both Platforms)**: Switch between **Small (`92%`)**, **Normal (`100%`)**, and **Large (`110%`)** in **Account** with a live preview before applying.
 
 ---
@@ -130,8 +131,6 @@ Open `http://localhost:5173` and click **Preview demo household**. Demo data is 
 
 Keeper's standalone Android app lives on the [`Android`](https://github.com/realmadede/Keeper/tree/Android) branch and publishes signed release APKs to the `android-latest` GitHub Release whenever changes are pushed to `Android`.
 
-**Why the source looks like a website:** Keeper uses the same React/TypeScript UI on the web and Android. Vite builds the `src/` code into web assets, and Capacitor packages those assets inside the Android project and displays them in a native Android WebView. Android-specific Java plugins and Gradle configuration provide native features and produce the APK. So the APK is a real installable Android app with a web-based UI, not a separate set of Java/Kotlin screens.
-
 - **Native Plugins**: `AppUpdaterPlugin.java` (in-app APK download & install), `PdfExporterPlugin.java` (Downloads + Share sheet), and `QrScannerPlugin.java` (Google ML Kit QR scanner).
 - **Required GitHub Actions Secrets**: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, and `GOOGLE_SERVICES_JSON_B64` (for FCM remote push).
 - **Local Android Build**:
@@ -164,7 +163,7 @@ See [`docs/RELEASE.md`](./docs/RELEASE.md) for the full release checklist and `a
 npm run typecheck   # TypeScript strict check
 npm test            # Vitest suite (analytics, appUpdater, backup, export, fontScale, inbox,
                     # notifications, offlineQueue, overspendPlan, pdfStatement,
-                    # pushNotifications, recordGuards, security)
+                    # pushNotifications, recordGuards, security, theme)
 npm run build       # Production Vite bundle
 ```
 
